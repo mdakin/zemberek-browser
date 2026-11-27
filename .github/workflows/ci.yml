@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy & build Rust workspace + Wasm
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm
+          (cd hunspell-tr/generator && cargo check --all-targets)
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: extension-mv3/package-lock.json
+
+      - name: Typecheck Chrome MV3 extension
+        working-directory: extension-mv3
+        run: |
+          npm ci
+          npm run typecheck
