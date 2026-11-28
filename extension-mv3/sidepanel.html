@@ -222,6 +222,12 @@
         outline-offset: 2px;
       }
 
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+        pointer-events: none;
+      }
+
       button.adv-btn {
         min-block-size: 30px;
         padding: 0 11px;
@@ -432,6 +438,7 @@
   <body>
     <textarea
       id="sp-editor"
+      maxlength="100000"
       placeholder="Metninizi buraya yazın veya yapıştırın…"
     ></textarea>
 

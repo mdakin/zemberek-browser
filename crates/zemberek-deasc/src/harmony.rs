@@ -137,9 +137,13 @@ impl<'a> CharacterHarmonyModel<'a> {
         let orig_chars: Vec<char> = token.original.chars().collect();
         let ascii_chars: Vec<char> = token.ascii_lower.chars().collect();
         let len = orig_chars.len();
-        if len == 0 {
+        if len == 0 || len > 96 {
             return vec![ScoredSurface {
-                surface: String::new(),
+                surface: if len == 0 {
+                    String::new()
+                } else {
+                    token.original.clone()
+                },
                 score: 0.0,
             }];
         }

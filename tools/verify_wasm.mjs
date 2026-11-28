@@ -313,9 +313,19 @@ const emojiPara =
   );
   assert.equal(exactVulgarIssues.length, 0, "Exact intentionally written vulgar word should not be underlined");
 
-  // User dictionary add -> check -> remove round-trip
+  // User dictionary add -> check -> remove round-trip + invalid/oversized word rejection
   assert.equal(exports.zmbk_add_user_word(writeInput(exports, "Gökbörü")), 1);
   assert.equal(exports.zmbk_add_user_word(writeInput(exports, "kankitap")), 1);
+  assert.equal(
+    exports.zmbk_add_user_word(writeInput(exports, "iki kelimeli girdi")),
+    0,
+    "Multi-word custom dictionary entry must be rejected"
+  );
+  assert.equal(
+    exports.zmbk_add_user_word(writeInput(exports, "k".repeat(80))),
+    0,
+    ">64-char custom dictionary entry must be rejected"
+  );
   const customClean = "Gökbörü'de kankitabımız hazır.";
   const customIssues = decodeIssues(
     exports,
@@ -325,6 +335,59 @@ const emojiPara =
   assert.equal(exports.zmbk_remove_user_word(writeInput(exports, "kankitap")), 1);
   exports.zmbk_clear_user_words();
   assert.equal(exports.zmbk_user_word_count(), 0);
+
+  // Flush one-time spell stem-trie rebuild after clearing user words before timing 32 KB blob
+  exports.zmbk_check_paragraph(writeInput(exports, "Merhaba dünya."), 2);
+
+  // Pathological single-token & 55 KB analyzeDisambiguate abuse guards
+  const giantBlobToken = `Merhaba ${"a".repeat(32_000)} bugun konrol kitablar guzel.`;
+  const tAbuse0 = performance.now();
+  const blobCheckIssues = decodeIssues(
+    exports,
+    exports.zmbk_check_paragraph(writeInput(exports, giantBlobToken), 2)
+  );
+  const blobNorm = readOutStr(
+    exports,
+    exports.zmbk_normalize(writeInput(exports, giantBlobToken))
+  );
+  const blobDeasc = readOutStr(
+    exports,
+    exports.zmbk_deasciify(writeInput(exports, giantBlobToken), 1)
+  );
+  const blobAnalyze = JSON.parse(
+    readOutStr(exports, exports.zmbk_analyze_disambiguate(writeInput(exports, giantBlobToken)))
+  );
+  const abuseElapsedMs = performance.now() - tAbuse0;
+  assert.ok(
+    abuseElapsedMs < 50,
+    `32 KB unspaced token stalled Wasm (${abuseElapsedMs.toFixed(2)} ms >= 50 ms)!`
+  );
+  assert.ok(
+    blobCheckIssues.some((i) => i.replacement === "kitaplar"),
+    "Normal words next to 32 KB blob must still be checked"
+  );
+  assert.ok(
+    blobNorm.includes("a".repeat(32_000)) &&
+      blobNorm.includes("bugün") &&
+      blobNorm.includes("kontrol"),
+    "Normalizer must pass 32 KB blob through safely while normalizing surrounding words"
+  );
+  assert.ok(blobDeasc.includes("güzel"), "Deasciifier must pass 32 KB blob through safely");
+  assert.ok(Array.isArray(blobAnalyze) && blobAnalyze.length >= 4);
+
+  // 55 KB (~8,000-word) multi-sentence input to zmbk_analyze_disambiguate must never overflow OUTPUT_BUF (-4)
+  const bigAnalyzeInput = "Yarın sabah kütüphaneye gideceğim. ".repeat(1450);
+  const bigAnalyzeOutLen = exports.zmbk_analyze_disambiguate(writeInput(exports, bigAnalyzeInput));
+  assert.ok(
+    bigAnalyzeOutLen > 0,
+    `55 KB zmbk_analyze_disambiguate failed with code ${bigAnalyzeOutLen}`
+  );
+  const bigAnalyzeParsed = JSON.parse(readOutStr(exports, bigAnalyzeOutLen));
+  assert.equal(
+    bigAnalyzeParsed.length,
+    300,
+    "zmbk_analyze_disambiguate must cap output cleanly at MAX_ANALYZE_TOKENS (300)"
+  );
 }
 
 // 7. 20-word paragraph check latency + 100,000-sentence ZERO-LEAK stress test!

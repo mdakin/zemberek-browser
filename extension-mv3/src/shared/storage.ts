@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type ExtensionSettings } from "./protocol";
+import { DEFAULT_SETTINGS, LIMITS, type ExtensionSettings } from "./protocol";
 
 const SETTINGS_KEY = "zmbk_settings";
 const SYNC_CHUNK_PREFIX = "zmbk_dict_chunk_";
@@ -10,6 +10,17 @@ const MAX_SYNC_CHUNKS = 10;
 const MAX_BYTES_PER_CHUNK = 7_000;
 
 const utf8Encoder = new TextEncoder();
+
+export function isValidCustomDictionaryWord(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 1 || trimmed.length > LIMITS.CUSTOM_WORD_MAX_CHARS) {
+    return false;
+  }
+  if (/\s/.test(trimmed)) {
+    return false;
+  }
+  return /\p{L}/u.test(trimmed);
+}
 
 export async function loadSettings(): Promise<ExtensionSettings> {
   const raw = await chrome.storage.sync.get(SETTINGS_KEY);
@@ -72,8 +83,12 @@ export async function loadUserDictionary(): Promise<string[]> {
 
 export async function saveUserDictionary(words: readonly string[]): Promise<string[]> {
   const deduped = Array.from(
-    new Set(words.map((w) => w.trim()).filter((w) => w.length > 0))
-  );
+    new Set(
+      words
+        .map((w) => w.trim())
+        .filter((w) => isValidCustomDictionaryWord(w))
+    )
+  ).slice(0, LIMITS.CUSTOM_DICT_MAX_WORDS);
 
   const chunks: string[][] = [];
   const overflow: string[] = [];
@@ -143,8 +158,11 @@ export async function saveUserDictionary(words: readonly string[]): Promise<stri
 
 export async function addWordToDictionary(word: string): Promise<string[]> {
   const trimmed = word.trim();
-  if (!trimmed) return loadUserDictionary();
+  if (!isValidCustomDictionaryWord(trimmed)) return loadUserDictionary();
   const existing = await loadUserDictionary();
+  if (existing.length >= LIMITS.CUSTOM_DICT_MAX_WORDS) {
+    return existing;
+  }
   if (!existing.includes(trimmed)) {
     existing.push(trimmed);
     return saveUserDictionary(existing);

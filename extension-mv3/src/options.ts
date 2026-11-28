@@ -1,4 +1,5 @@
-import type { EngineProfile, ExtensionSettings } from "./shared/protocol";
+import { LIMITS, type EngineProfile, type ExtensionSettings } from "./shared/protocol";
+import { isValidCustomDictionaryWord } from "./shared/storage";
 import type { CircumflexOption } from "./wasm/zemberek-client";
 
 const profileSelect = document.getElementById("opt-profile") as HTMLSelectElement;
@@ -91,14 +92,25 @@ async function persistSettings(partial: Partial<ExtensionSettings>): Promise<voi
 const submitNewWord = async (): Promise<void> => {
   const word = dictInput.value.trim();
   if (!word) return;
+  if (!isValidCustomDictionaryWord(word)) {
+    showSaved(
+      `Geçersiz giriş: boşluksuz tek bir kelime girin (en fazla ${LIMITS.CUSTOM_WORD_MAX_CHARS} karakter)`
+    );
+    return;
+  }
   dictInput.value = "";
   const res = await chrome.runtime.sendMessage({
     type: "ADD_USER_WORD",
     word,
   });
   if (res?.ok) {
-    renderChips(res.userWords ?? []);
-    showSaved(`"${word}" özel sözlüğe eklendi`);
+    const updatedWords: string[] = res.userWords ?? [];
+    renderChips(updatedWords);
+    if (updatedWords.includes(word)) {
+      showSaved(`"${word}" özel sözlüğe eklendi`);
+    } else {
+      showSaved(`Özel sözlük sınırı dolu veya kelime eklenemedi`);
+    }
     await broadcastRecheckAllTabs();
   }
 };
@@ -127,7 +139,9 @@ suppressNativeCheckbox.addEventListener("change", () => {
   void persistSettings({ suppressNativeSpellcheck: suppressNativeCheckbox.checked });
 });
 
-chrome.storage.onChanged.addListener(() => {
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "session") return;
+  if (areaName === "local" && !("zmbk_dict_overflow" in changes)) return;
   void (async () => {
     const resp = await chrome.runtime.sendMessage({ type: "GET_STATE" });
     if (resp?.ok) {

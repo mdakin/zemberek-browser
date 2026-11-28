@@ -60,7 +60,11 @@ impl DynamicStemTrie {
     /// Infers POS + `RootAttribute`s using `TurkishDictionaryLoader` rules and registers stem transitions.
     pub fn add_user_word(&mut self, word: &str, bridge: &EntryBridgeView<'_>) -> Option<u32> {
         let trimmed = word.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty()
+            || trimmed.len() > 192
+            || trimmed.chars().count() > 64
+            || trimmed.chars().any(char::is_whitespace)
+        {
             return None;
         }
         let first = trimmed.chars().next()?;

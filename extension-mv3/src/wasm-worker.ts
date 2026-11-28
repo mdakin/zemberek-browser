@@ -1,6 +1,7 @@
 import { isSentenceLikelyTurkish } from "./shared/language-gate";
 import {
   DEFAULT_SETTINGS,
+  LIMITS,
   type ContentPortRequest,
   type ContentPortResponse,
   type EngineProfile,
@@ -10,8 +11,110 @@ import {
   CHECK_FLAG_FORCE_LITE,
   ZemberekWasmClient,
   type CircumflexOption,
+  type TokenDisambiguation,
   type WasmSpanIssue,
 } from "./wasm/zemberek-client";
+
+const utf8Encoder = new TextEncoder();
+
+function assertWithinWorkerTextLimit(
+  text: string,
+  maxChars: number = LIMITS.WORKER_MAX_TEXT_CHARS
+): void {
+  if (text.length > maxChars) {
+    throw new Error(
+      `Metin çok uzun (en fazla ${maxChars.toLocaleString("tr-TR")} karakter işlenebilir).`
+    );
+  }
+}
+
+/**
+ * Splits a multi-paragraph input (`<= WORKER_MAX_TEXT_CHARS`) into safe `<= WORKER_CHUNK_MAX_CHARS`
+ * chunks along newline or whitespace boundaries so neither the `64 KiB` Wasm input buffer nor the
+ * `128 KiB` output buffer can ever overflow even on dense UTF-8 text.
+ */
+function splitIntoSafeWasmChunks(
+  text: string,
+  maxChunkChars: number = LIMITS.WORKER_CHUNK_MAX_CHARS
+): string[] {
+  if (text.length <= maxChunkChars) {
+    return [text];
+  }
+  const chunks: string[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    if (text.length - cursor <= maxChunkChars) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    let cut = cursor + maxChunkChars;
+    const nl = text.lastIndexOf("\n", cut);
+    if (nl > cursor + (maxChunkChars >> 1)) {
+      cut = nl + 1;
+    } else {
+      const sp = text.lastIndexOf(" ", cut);
+      if (sp > cursor + (maxChunkChars >> 1)) {
+        cut = sp + 1;
+      }
+    }
+    // Avoid splitting an astral UTF-16 surrogate pair
+    const prevCode = text.charCodeAt(cut - 1);
+    if (prevCode >= 0xd800 && prevCode <= 0xdbff && cut < text.length) {
+      cut += 1;
+    }
+    chunks.push(text.slice(cursor, cut));
+    cursor = cut;
+  }
+  return chunks;
+}
+
+function normalizeSafe(client: ZemberekWasmClient, text: string): string {
+  assertWithinWorkerTextLimit(text);
+  if (!text) return "";
+  const chunks = splitIntoSafeWasmChunks(text);
+  if (chunks.length === 1) {
+    return client.normalize(text);
+  }
+  return chunks.map((c) => client.normalize(c)).join("");
+}
+
+function deasciifySafe(
+  client: ZemberekWasmClient,
+  text: string,
+  mode: CircumflexOption
+): string {
+  assertWithinWorkerTextLimit(text);
+  if (!text) return "";
+  const chunks = splitIntoSafeWasmChunks(text);
+  if (chunks.length === 1) {
+    return client.deasciify(text, mode);
+  }
+  return chunks.map((c) => client.deasciify(c, mode)).join("");
+}
+
+function analyzeSafe(
+  client: ZemberekWasmClient,
+  text: string
+): TokenDisambiguation[] {
+  assertWithinWorkerTextLimit(text, LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS);
+  if (!text.trim()) return [];
+  const chunks = splitIntoSafeWasmChunks(text, LIMITS.WORKER_ANALYZE_CHUNK_MAX_CHARS);
+  if (chunks.length === 1) {
+    return client.analyzeDisambiguate(text).slice(0, LIMITS.SIDE_PANEL_MAX_ANALYZE_TOKENS);
+  }
+  const merged: TokenDisambiguation[] = [];
+  for (const chunk of chunks) {
+    if (!chunk.trim()) continue;
+    const part = client.analyzeDisambiguate(chunk);
+    for (const tok of part) {
+      merged.push(tok);
+      if (merged.length >= LIMITS.SIDE_PANEL_MAX_ANALYZE_TOKENS) {
+        return merged;
+      }
+    }
+  }
+  return merged;
+}
 
 let clientPromise: Promise<ZemberekWasmClient> | null = null;
 let loadedPackFile: string | null = null;
@@ -44,12 +147,16 @@ function splitRoughSentencesUtf16(text: string): Utf16SentenceSpan[] {
   return spans;
 }
 
-function checkParagraphWithLanguageGate(
+function checkSingleChunkWithLanguageGate(
   client: ZemberekWasmClient,
   text: string,
   flags: number,
   ignoreNonTurkish: boolean
 ): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean } {
+  if (utf8Encoder.encode(text).byteLength > client.inputCapacity) {
+    throw new Error("Metin çok uzun (64 KB Wasm sınırı aşıldı).");
+  }
+
   if (!ignoreNonTurkish) {
     return {
       issues: client.checkParagraph(text, flags),
@@ -86,6 +193,49 @@ function checkParagraphWithLanguageGate(
   });
 
   return { issues: filtered, skippedNonTurkish: false };
+}
+
+function checkParagraphWithLanguageGate(
+  client: ZemberekWasmClient,
+  text: string,
+  flags: number,
+  ignoreNonTurkish: boolean
+): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean } {
+  // Guard size BEFORE splitting sentences or running per-sentence language gate so oversized
+  // pastes fail fast (<0.1 ms) instead of blocking the shared singleton Worker across open tabs!
+  assertWithinWorkerTextLimit(text);
+  const chunks = splitIntoSafeWasmChunks(text);
+  if (chunks.length === 1) {
+    return checkSingleChunkWithLanguageGate(client, text, flags, ignoreNonTurkish);
+  }
+
+  const merged: WasmSpanIssue[] = [];
+  let utf16Offset = 0;
+  let utf8Offset = 0;
+  let allSkippedNonTr = true;
+
+  for (const chunk of chunks) {
+    const res = checkSingleChunkWithLanguageGate(client, chunk, flags, ignoreNonTurkish);
+    if (!res.skippedNonTurkish) {
+      allSkippedNonTr = false;
+    }
+    for (const iss of res.issues) {
+      merged.push({
+        ...iss,
+        utf16Start: iss.utf16Start + utf16Offset,
+        utf16End: iss.utf16End + utf16Offset,
+        utf8Start: iss.utf8Start + utf8Offset,
+        utf8End: iss.utf8End + utf8Offset,
+      });
+    }
+    utf16Offset += chunk.length;
+    utf8Offset += utf8Encoder.encode(chunk).byteLength;
+  }
+
+  return {
+    issues: merged,
+    skippedNonTurkish: allSkippedNonTr,
+  };
 }
 
 function resolveBaseAssetUrl(filename: string): string {
@@ -172,7 +322,7 @@ async function handlePortRequest(req: ContentPortRequest): Promise<ContentPortRe
     }
 
     case "ANALYZE_TOKEN": {
-      const tokens = client.analyzeDisambiguate(req.text);
+      const tokens = analyzeSafe(client, req.text);
       return {
         type: "ANALYZE_RESULT",
         reqId: req.reqId,
@@ -181,7 +331,7 @@ async function handlePortRequest(req: ContentPortRequest): Promise<ContentPortRe
     }
 
     case "NORMALIZE_TEXT": {
-      const result = client.normalize(req.text);
+      const result = normalizeSafe(client, req.text);
       return {
         type: "NORMALIZE_RESULT",
         reqId: req.reqId,
@@ -244,7 +394,7 @@ self.addEventListener("message", (event: MessageEvent) => {
 
           case "NORMALIZE": {
             const client = await ensureEngineLoaded(settings.engineProfile);
-            const result = client.normalize(String(msg.text ?? ""));
+            const result = normalizeSafe(client, String(msg.text ?? ""));
             self.postMessage({ kind: "RPC_REPLY", rpcId, result: { result } });
             break;
           }
@@ -252,7 +402,7 @@ self.addEventListener("message", (event: MessageEvent) => {
           case "DEASCIIFY": {
             const client = await ensureEngineLoaded(settings.engineProfile);
             const mode = (msg.circumflexMode ?? settings.circumflexMode) as CircumflexOption;
-            const result = client.deasciify(String(msg.text ?? ""), mode);
+            const result = deasciifySafe(client, String(msg.text ?? ""), mode);
             self.postMessage({ kind: "RPC_REPLY", rpcId, result: { result } });
             break;
           }
@@ -280,8 +430,9 @@ self.addEventListener("message", (event: MessageEvent) => {
           }
 
           case "ANALYZE": {
+            const rawText = String(msg.text ?? "");
             const client = await ensureEngineLoaded(settings.engineProfile);
-            const tokens = client.analyzeDisambiguate(String(msg.text ?? ""));
+            const tokens = analyzeSafe(client, rawText);
             self.postMessage({ kind: "RPC_REPLY", rpcId, result: { tokens } });
             break;
           }

@@ -229,6 +229,10 @@ export class ZemberekWasmClient {
     return this.exports.memory.buffer.byteLength;
   }
 
+  get inputCapacity(): number {
+    return this.inputCap;
+  }
+
   private writeInput(text: string): number {
     const ptr = this.exports.zmbk_input_ptr() >>> 0;
     const dst = new Uint8Array(this.exports.memory.buffer, ptr, this.inputCap);

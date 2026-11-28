@@ -34,20 +34,21 @@ pub struct SpanToken {
 impl SpanToken {
     #[inline]
     pub const fn is_immutable(&self) -> bool {
-        matches!(
-            self.token_type,
-            TokenType::Punctuation
-                | TokenType::Emoji
-                | TokenType::Emoticon
-                | TokenType::URL
-                | TokenType::Email
-                | TokenType::HashTag
-                | TokenType::Mention
-                | TokenType::Time
-                | TokenType::Date
-                | TokenType::PercentNumeral
-                | TokenType::RomanNumeral
-        )
+        self.surface.len() > 192
+            || matches!(
+                self.token_type,
+                TokenType::Punctuation
+                    | TokenType::Emoji
+                    | TokenType::Emoticon
+                    | TokenType::URL
+                    | TokenType::Email
+                    | TokenType::HashTag
+                    | TokenType::Mention
+                    | TokenType::Time
+                    | TokenType::Date
+                    | TokenType::PercentNumeral
+                    | TokenType::RomanNumeral
+            )
     }
 
     #[inline]

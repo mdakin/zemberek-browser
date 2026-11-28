@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type ExtensionSettings } from "./shared/protocol";
+import { DEFAULT_SETTINGS, LIMITS, type ExtensionSettings } from "./shared/protocol";
 import {
   addWordToDictionary,
   loadSettings,
@@ -118,7 +118,11 @@ chrome.runtime.onStartup.addListener(() => {
   })().catch((err) => console.error("[Zemberek SW] onStartup error:", err));
 });
 
-chrome.storage.onChanged.addListener(() => {
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  // Ignore session lock toggles and scratchpad draft saves (`zmbk_scratch_draft`) so typing in
+  // Side Panel / Popup never wakes the Service Worker or invalidates Wasm caches across open tabs.
+  if (areaName === "session") return;
+  if (areaName === "local" && !("zmbk_dict_overflow" in changes)) return;
   (async () => {
     if (await hasOffscreenDocument()) {
       await pushStateToOffscreen();
@@ -136,6 +140,14 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     const selected = info.selectionText?.trim();
     if (!selected || !tab?.id) return;
 
+    if (selected.length > LIMITS.CONTEXT_MENU_MAX_CHARS) {
+      await chrome.tabs.sendMessage(tab.id, {
+        type: "SHOW_TOAST_ONLY",
+        message: `Seçili metin çok uzun (en fazla ${LIMITS.CONTEXT_MENU_MAX_CHARS.toLocaleString("tr-TR")} karakter). Uzun metinler için Yan Paneli kullanabilirsiniz.`,
+      });
+      return;
+    }
+
     await ensureOffscreenReady();
     const settings = await loadSettings();
 
@@ -145,11 +157,18 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         type: "NORMALIZE",
         text: selected,
       });
+      if (!res?.ok || typeof res.result !== "string") {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "SHOW_TOAST_ONLY",
+          message: String(res?.error ?? "Metin düzeltilemedi"),
+        });
+        return;
+      }
       await chrome.tabs.sendMessage(tab.id, {
         type: "APPLY_SELECTION_RESULT",
         actionLabel: "Metin düzeltildi",
         original: selected,
-        result: res?.result ?? selected,
+        result: res.result,
       });
     } else if (info.menuItemId === MENU_DEASCIIFY) {
       const res = await chrome.runtime.sendMessage({
@@ -158,11 +177,18 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         text: selected,
         circumflexMode: settings.circumflexMode,
       });
+      if (!res?.ok || typeof res.result !== "string") {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "SHOW_TOAST_ONLY",
+          message: String(res?.error ?? "Türkçe karakterler tamamlanamadı"),
+        });
+        return;
+      }
       await chrome.tabs.sendMessage(tab.id, {
         type: "APPLY_SELECTION_RESULT",
         actionLabel: "Türkçe karakterler tamamlandı",
         original: selected,
-        result: res?.result ?? selected,
+        result: res.result,
       });
     }
   })().catch((err) => console.warn("[Zemberek SW] contextMenus action error:", err));

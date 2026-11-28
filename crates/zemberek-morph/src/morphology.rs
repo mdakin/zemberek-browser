@@ -7,8 +7,8 @@ use zemberek_pack::{PackError, ZmbkPack, SECT_MORPH_FST};
 use zemberek_tok::{Token, TokenType, TurkishTokenizer};
 use crate::analysis::{SharedAnalyses, SingleAnalysis, WordAnalysis};
 use crate::analyzer::{
-    AnalyzerScratch, RuleBasedAnalyzer, WordCacheSlot, WORD_CACHE_MASK, WORD_CACHE_MAX_KEY_LEN,
-    WORD_CACHE_SETS,
+    AnalyzerScratch, RuleBasedAnalyzer, WordCacheSlot, MAX_ANALYZABLE_WORD_BYTES, WORD_CACHE_MASK,
+    WORD_CACHE_MAX_KEY_LEN, WORD_CACHE_SETS,
 };
 use crate::dynamic::DynamicStemTrie;
 use crate::generator::{InformalAnalysisConverter, WordGenerator};
@@ -149,7 +149,7 @@ impl<'a> TurkishMorphology<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> SharedAnalyses {
-        if word.is_empty() {
+        if word.is_empty() || word.len() > MAX_ANALYZABLE_WORD_BYTES {
             return scratch.shared_empty();
         }
         let cacheable =
@@ -227,10 +227,10 @@ impl<'a> TurkishMorphology<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> WordAnalysis {
-        if word.is_empty() {
+        if word.is_empty() || word.len() > MAX_ANALYZABLE_WORD_BYTES {
             return WordAnalysis {
-                input: String::new(),
-                normalized_input: String::new(),
+                input: String::from(word),
+                normalized_input: String::from(word),
                 analyses: scratch.shared_empty(),
             };
         }
@@ -370,10 +370,10 @@ impl<'a> TurkishMorphology<'a> {
         scratch: &mut AnalyzerScratch,
     ) -> WordAnalysis {
         let word = token.content;
-        if word.is_empty() {
+        if word.is_empty() || word.len() > MAX_ANALYZABLE_WORD_BYTES {
             return WordAnalysis {
-                input: String::new(),
-                normalized_input: String::new(),
+                input: String::from(word),
+                normalized_input: String::from(word),
                 analyses: scratch.shared_empty(),
             };
         }

@@ -3,6 +3,7 @@ import {
   CHECK_PORT_NAME,
   DEFAULT_SETTINGS,
   fnv1a32,
+  LIMITS,
   type ContentPortResponse,
   type ExtensionSettings,
   type PortCheckResponse,
@@ -29,6 +30,7 @@ interface TrackedEditor {
   kind: "contenteditable" | "textcontrol";
   origSpellcheckAttr: string | null;
   lastSkippedNonTurkish: boolean;
+  skippedOversized: boolean;
   lastHash: number;
   debounceTimer: number | null;
   activeReqId: number;
@@ -122,7 +124,8 @@ function syncNativeSpellcheckState(ed: TrackedEditor): void {
   const shouldSuppress =
     clientSettings.enabled &&
     clientSettings.suppressNativeSpellcheck &&
-    !ed.lastSkippedNonTurkish;
+    !ed.lastSkippedNonTurkish &&
+    !ed.skippedOversized;
 
   if (shouldSuppress) {
     ed.el.setAttribute("data-zmbk-suppress-native", "1");
@@ -716,6 +719,12 @@ function handlePortMessage(msg: ContentPortResponse): void {
     cb?.(msg.result);
     return;
   }
+
+  if (msg.type === "ERROR_RESULT") {
+    reqToEditor.delete(msg.reqId);
+    pendingAnalyzeCallbacks.delete(msg.reqId);
+    pendingNormalizeCallbacks.delete(msg.reqId);
+  }
 }
 
 // ============================================================================
@@ -727,7 +736,20 @@ function rebuildEditorTextCache(ed: TrackedEditor): void {
 
   if (ed.kind === "textcontrol") {
     const input = ed.el as HTMLTextAreaElement | HTMLInputElement;
-    ed.cachedText = input.value ?? "";
+    const rawVal = input.value ?? "";
+    const maxLen =
+      input instanceof HTMLTextAreaElement && !supportsOpaqueValueRange(ed.el)
+        ? LIMITS.LIVE_MIRROR_TEXTAREA_MAX_CHARS
+        : LIMITS.LIVE_EDITOR_MAX_CHARS;
+    if (rawVal.length > maxLen) {
+      ed.cachedText = "";
+      ed.cachedSlices = [];
+      ed.skippedOversized = true;
+      ed.textCacheDirty = false;
+      return;
+    }
+    ed.skippedOversized = false;
+    ed.cachedText = rawVal;
     ed.cachedSlices = [];
     ed.textCacheDirty = false;
     return;
@@ -744,6 +766,13 @@ function rebuildEditorTextCache(ed: TrackedEditor): void {
     const textNode = current as Text;
     const val = textNode.nodeValue ?? "";
     if (val.length > 0) {
+      if (cursorUtf16 + val.length > LIMITS.LIVE_EDITOR_MAX_CHARS) {
+        ed.cachedText = "";
+        ed.cachedSlices = [];
+        ed.skippedOversized = true;
+        ed.textCacheDirty = false;
+        return;
+      }
       slices.push({
         node: textNode,
         startUtf16: cursorUtf16,
@@ -755,6 +784,7 @@ function rebuildEditorTextCache(ed: TrackedEditor): void {
     current = walker.nextNode();
   }
 
+  ed.skippedOversized = false;
   ed.cachedText = chunks.join("");
   ed.cachedSlices = slices;
   ed.textCacheDirty = false;
@@ -990,7 +1020,12 @@ function applyCheckResponse(ed: TrackedEditor, resp: PortCheckResponse): void {
   ed.lastSkippedNonTurkish = Boolean(resp.skippedNonTurkish);
   syncNativeSpellcheckState(ed);
 
-  ed.issues = resp.issues.map((iss) => ({
+  const maxHighlights =
+    ed.kind === "textcontrol" && !supportsOpaqueValueRange(ed.el)
+      ? LIMITS.LIVE_MAX_HIGHLIGHTS_MIRROR
+      : LIMITS.LIVE_MAX_HIGHLIGHTS_CSS;
+  const boundedIssues = resp.issues.slice(0, maxHighlights);
+  ed.issues = boundedIssues.map((iss) => ({
     issue: iss,
     range:
       ed.kind === "contenteditable"
@@ -1000,6 +1035,7 @@ function applyCheckResponse(ed: TrackedEditor, resp: PortCheckResponse): void {
 
   ed.el.setAttribute("data-zmbk-issue-count", String(ed.issues.length));
   ed.el.setAttribute("data-zmbk-non-tr", ed.lastSkippedNonTurkish ? "1" : "0");
+  ed.el.removeAttribute("data-zmbk-oversized");
   ed.el.dispatchEvent(
     new CustomEvent("zmbk:issues-updated", {
       detail: {
@@ -1032,6 +1068,16 @@ function scheduleEditorCheck(ed: TrackedEditor, immediate = false): void {
 
     ed.textCacheDirty = true;
     rebuildEditorTextCache(ed);
+    if (ed.skippedOversized) {
+      ed.lastHash = 0;
+      ed.issues = [];
+      syncNativeSpellcheckState(ed);
+      ed.el.setAttribute("data-zmbk-issue-count", "0");
+      ed.el.setAttribute("data-zmbk-oversized", "1");
+      scheduleHighlightFlush();
+      return;
+    }
+    ed.el.removeAttribute("data-zmbk-oversized");
     const text = ed.cachedText;
 
     if (!clientSettings.enabled) {
@@ -1279,6 +1325,11 @@ function openSuggestionCard(
       const activePort = await getOrConnectPort();
       if (!activePort) return;
       const fullText = ed.cachedText;
+      if (!fullText || fullText.length > LIMITS.LIVE_EDITOR_MAX_CHARS) {
+        hideSuggestionCard();
+        showToast("Metin toplu düzeltme için çok uzun");
+        return;
+      }
       const reqId = nextReqId++;
       pendingNormalizeCallbacks.set(reqId, (normText) => {
         if (normText && normText !== fullText) {
@@ -1503,6 +1554,7 @@ function attachEditor(el: HTMLElement): TrackedEditor {
     kind,
     origSpellcheckAttr: el.getAttribute("spellcheck"),
     lastSkippedNonTurkish: false,
+    skippedOversized: false,
     lastHash: 0,
     debounceTimer: null,
     activeReqId: 0,
@@ -1597,6 +1649,17 @@ document.addEventListener(
 );
 
 document.addEventListener(
+  "input",
+  (ev) => {
+    const root = findEditableRoot(ev.target);
+    if (root && !trackedEditors.has(root)) {
+      attachEditor(root);
+    }
+  },
+  true
+);
+
+document.addEventListener(
   "pointerdown",
   (ev) => {
     tryInitWebLanguageDetectorOnUserGesture();
@@ -1663,6 +1726,12 @@ window.addEventListener("pageshow", (ev) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "SHOW_TOAST_ONLY") {
+    showToast(String(message.message ?? "Zemberek"));
+    sendResponse({ ok: true });
+    return;
+  }
+
   if (message?.type === "APPLY_SELECTION_RESULT") {
     const resultText = String(message.result ?? "");
     const active = document.activeElement;
