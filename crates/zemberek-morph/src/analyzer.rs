@@ -12,6 +12,9 @@ use crate::stem_matcher::{ExactStemMatch, StemMatch, StemSource};
 pub(crate) const WORD_CACHE_SETS: usize = 1024; // 2,048 slots (2-way associative, <= 128 KiB)
 pub(crate) const WORD_CACHE_MASK: usize = WORD_CACHE_SETS - 1;
 pub(crate) const WORD_CACHE_MAX_KEY_LEN: usize = 31;
+/// Hard per-token byte ceiling (~128–256 chars) preventing pathological unspaced blobs from
+/// spinning the morphological FST or overflowing `u16` `PathNode` offsets.
+pub const MAX_ANALYZABLE_WORD_BYTES: usize = 256;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WordCacheSlot {
@@ -144,6 +147,11 @@ impl<'a> RuleBasedAnalyzer<'a> {
         temp_stems: &[TempStemCandidate],
         scratch: &mut AnalyzerScratch,
     ) -> Vec<SingleAnalysis> {
+        if input.len() > MAX_ANALYZABLE_WORD_BYTES
+            || search_input.len() > MAX_ANALYZABLE_WORD_BYTES
+        {
+            return Vec::new();
+        }
         let check_circumflex = has_circumflex && !self.ascii_tolerant;
         let use_compact_exact =
             !self.ascii_tolerant && !check_circumflex && dynamic.is_none_or(|d| d.stems().is_empty());
@@ -475,6 +483,11 @@ impl<'a> RuleBasedAnalyzer<'a> {
         }
         if !arc.is_epsilon() {
             flags |= PathNode::FLAG_CONTAINS_SUFFIX_SURFACE;
+        }
+        if scratch.arena.len() >= (PathNode::NONE as usize)
+            || next_tail_byte > (u16::MAX as usize)
+        {
+            return;
         }
         let new_idx = scratch.arena.len() as u16;
         scratch.arena.push(PathNode {

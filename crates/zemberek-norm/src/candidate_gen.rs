@@ -228,7 +228,7 @@ impl<'a> SpanCandidateGenerator<'a> {
             let cap_here = cap_start_at[i];
             let tok_case_ctx = casing_ctx[i];
 
-            if tok.is_immutable() {
+            if tok.is_immutable() || tok.surface.len() > 192 {
                 outgoing[i].push(SpanArc::plain(
                     i,
                     i + 1,
@@ -311,7 +311,7 @@ impl<'a> SpanCandidateGenerator<'a> {
             if t.token_type == TokenType::Punctuation && t.surface.contains('?') {
                 has_question_mark = true;
             }
-            if t.is_immutable() {
+            if t.is_immutable() || t.surface.len() > 192 {
                 continue;
             }
             if t.shape != CasingShape::NonAlpha {

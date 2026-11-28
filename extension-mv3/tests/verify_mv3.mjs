@@ -187,15 +187,20 @@ async function verifyChunkedStorageLogic() {
   )}`;
   const storageMod = await import(modUrl);
 
-  // Generate 5,500 Turkish custom words (~95 KB > 80 KB sync quota!)
+  // Generate 5,500 Turkish custom words (~95 KB > 80 KB sync quota!) + abusive invalid entries
   const bigWordList = Array.from({ length: 5500 }, (_, i) => `özelkelime_${i}_ğüşiöç`);
-  await storageMod.saveUserDictionary(bigWordList);
+  await storageMod.saveUserDictionary([
+    ...bigWordList,
+    "birden fazla kelimeli geçersiz giriş",
+    "u".repeat(120),
+    "123456",
+  ]);
   assert.ok(
     Array.isArray(localStore.zmbk_dict_overflow) && localStore.zmbk_dict_overflow.length > 0,
     "Expected automatic overflow into chrome.storage.local above 80 KB"
   );
   const loadedBack = await storageMod.loadUserDictionary();
-  assert.equal(loadedBack.length, 5500);
+  assert.equal(loadedBack.length, 5500, "Invalid multi-word / >64-char / digit-only entries must be filtered out");
   assert.equal(loadedBack[0], bigWordList[0]);
   assert.equal(loadedBack[5499], bigWordList[5499]);
   delete globalThis.chrome;
@@ -843,6 +848,33 @@ async function runRealChromiumE2E() {
     assert.equal(optionsLoaded.suppressNative, true);
     assert.equal(optionsLoaded.hasCustomWordChip, true, "Custom dictionary managed in Options UI");
 
+    // Verify Options UI rejects multi-word / abusive custom dictionary input with clear status
+    const optionsInvalidDict = await evalInSession(
+      cdp,
+      optSession,
+      `(async () => {
+        const dictIn = document.getElementById("dict-word-input");
+        const dictBtn = document.getElementById("btn-add-word");
+        dictIn.value = "cok uzun birden fazla kelime";
+        dictBtn.click();
+        await new Promise((r) => setTimeout(r, 80));
+        return {
+          maxLength: dictIn.maxLength,
+          statusText: document.getElementById("opt-status")?.textContent || "",
+          chipsText: document.getElementById("dict-chips")?.textContent || "",
+        };
+      })()`
+    );
+    assert.equal(optionsInvalidDict.maxLength, 64, "Options custom word input must enforce maxlength=64");
+    assert.ok(
+      optionsInvalidDict.statusText.includes("Geçersiz"),
+      `Expected invalid word feedback in Options, got: ${optionsInvalidDict.statusText}`
+    );
+    assert.ok(
+      !optionsInvalidDict.chipsText.includes("birden fazla"),
+      "Multi-word input must not be added to custom dictionary chips"
+    );
+
     const { targetId: spTarget } = await cdp.send("Target.createTarget", {
       url: `chrome-extension://${extId}/sidepanel.html`,
     });
@@ -933,6 +965,109 @@ async function runRealChromiumE2E() {
       spResult.overflowPx <= 0,
       `Side panel morphological analysis overflowed horizontally by ${spResult.overflowPx}px`
     );
+
+    // 5b. Verify Side Panel & In-Page Editor Input Abuse Guardrails (oversized Çözümle, selection Çözümle, 27k Düzelt, 50k <textarea>)
+    const abuseGuardChecks = await evalInSession(
+      cdp,
+      spSession,
+      `(async () => {
+        const ed = document.getElementById("sp-editor");
+        const maxLengthAttr = ed.maxLength;
+
+        // 1) Programmatically inject 6,000 chars (> 1,500 Çözümle limit) and click Çözümle
+        ed.value = "Yarın kütüphaneye gideceğim. ".repeat(220);
+        ed.setSelectionRange(0, 0);
+        document.getElementById("sp-btn-morph").click();
+        await new Promise((r) => setTimeout(r, 60));
+        const morphOversizeMsg = document.getElementById("sp-morph").textContent || "";
+        const morphOversizeStatus = document.getElementById("sp-status").textContent || "";
+
+        // 2) Select just the first sentence inside the 6,000-char draft and click Çözümle -> analyzes selection!
+        ed.setSelectionRange(0, 28);
+        document.getElementById("sp-btn-morph").click();
+        await new Promise((r) => setTimeout(r, 150));
+        const selectedMorphRows = document.querySelectorAll(".morph-row").length;
+        const selectedMorphStatus = document.getElementById("sp-status").textContent || "";
+
+        // 3) Programmatically inject ~14,700 chars (<= 20,000 limit, > 10,000 chunk split) and click Düzelt -> chunked normalize works!
+        const normBtn = document.getElementById("sp-btn-normalize");
+        ed.value = "Slm bugun geliyomusun? yarin 14te gorusuruz.\\n".repeat(320);
+        ed.setSelectionRange(0, 0);
+        normBtn.click();
+        while (normBtn.disabled) {
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        const chunkedNormOk = ed.value.startsWith(
+          "Selam bugün geliyor musun? Yarın 14'te görüşürüz."
+        );
+
+        // 4) Programmatically inject 26,000 chars (> 20,000 Side Panel limit) and click Düzelt -> cleanly refused!
+        ed.value = "kitablar ".repeat(3000);
+        normBtn.click();
+        await new Promise((r) => setTimeout(r, 60));
+        const normOversizeStatus = document.getElementById("sp-status").textContent || "";
+
+        // Clean up Side Panel draft before continuing
+        document.getElementById("sp-btn-clear").click();
+        return {
+          maxLengthAttr,
+          morphOversizeMsg,
+          morphOversizeStatus,
+          selectedMorphRows,
+          selectedMorphStatus,
+          chunkedNormOk,
+          normOversizeStatus,
+        };
+      })()`
+    );
+    assert.equal(abuseGuardChecks.maxLengthAttr, 20000, "Side Panel editor must enforce maxlength=20000");
+    assert.ok(
+      abuseGuardChecks.morphOversizeMsg.includes("1.500"),
+      `Expected 1.500 char Çözümle limit notice, got: ${abuseGuardChecks.morphOversizeMsg}`
+    );
+    assert.ok(abuseGuardChecks.morphOversizeStatus.includes("1.500"));
+    assert.equal(
+      abuseGuardChecks.selectedMorphRows,
+      4,
+      "Selecting a sentence inside an oversized draft must analyze only the selection"
+    );
+    assert.ok(abuseGuardChecks.selectedMorphStatus.includes("Seçim:"));
+    assert.equal(
+      abuseGuardChecks.chunkedNormOk,
+      true,
+      "16,000-char multi-paragraph Side Panel draft must normalize cleanly via chunking"
+    );
+    assert.ok(
+      abuseGuardChecks.normOversizeStatus.includes("20.000"),
+      `Expected 20.000 char Side Panel limit notice, got: ${abuseGuardChecks.normOversizeStatus}`
+    );
+
+    // Verify oversized in-page <textarea> (50,000 chars) skips live mirror/Wasm checking and restores native spellcheck
+    const inPageOversize = await evalInSession(
+      cdp,
+      tab1Session,
+      `(async () => {
+        const bigTa = document.createElement("textarea");
+        bigTa.id = "ta-oversized";
+        bigTa.value = "Bugun kitablar cok guzel. ".repeat(2200);
+        document.body.appendChild(bigTa);
+        bigTa.focus();
+        bigTa.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 260));
+        const res = {
+          oversizedAttr: bigTa.getAttribute("data-zmbk-oversized"),
+          issueCount: Number(bigTa.getAttribute("data-zmbk-issue-count") || 0),
+          suppressAttr: bigTa.getAttribute("data-zmbk-suppress-native"),
+          spellcheckProp: bigTa.spellcheck,
+        };
+        bigTa.remove();
+        return res;
+      })()`
+    );
+    assert.equal(inPageOversize.oversizedAttr, "1", "50k-char <textarea> must be marked data-zmbk-oversized=1");
+    assert.equal(inPageOversize.issueCount, 0, "50k-char <textarea> must skip live issue underlines");
+    assert.equal(inPageOversize.suppressAttr, null, "Oversized <textarea> must hand back to native spellcheck");
+    assert.equal(inPageOversize.spellcheckProp, true, "Oversized <textarea> must restore el.spellcheck = true");
 
     // 6. Open 9 Additional Concurrent Fixture Tabs (10 Total!) & Verify Singleton Offscreen Worker + < 1.5 ms Warm IPC RTT!
     const extraTabTargets = [];

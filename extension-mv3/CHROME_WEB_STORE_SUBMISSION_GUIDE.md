@@ -1,6 +1,6 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
-**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.10`, Manifest V3)  
+**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.11`, Manifest V3)  
 **Extension Directory:** `extension-mv3/`  
 **Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
@@ -151,7 +151,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
 
 ### Step 5: Upload the ZIP & Fill Out the `Store Listing` Tab
 
-1. In https://chrome.google.com/webstore/devconsole, click **+ New Item** (top right) and upload `zemberek-cws-v0.2.10.zip` (or `zemberek-chrome-extension-v0.2.10.zip`).
+1. In https://chrome.google.com/webstore/devconsole, click **+ New Item** (top right) and upload `zemberek-cws-v0.2.11.zip` (or `zemberek-chrome-extension-v0.2.11.zip`).
 2. Notice `Title` (`Zemberek Türkçe Asistan`) and `Summary` (`Türkçe yazım denetimi, ek ayırma/birleştirme, deasciifier ve metin düzeltme asistanı.`) auto-populate from `manifest.json`.
 3. Fill the **Store Listing** fields (plain text only — CWS strips Markdown):
    - **Detailed Description** *(copy-paste directly — stripped of implementation jargon per CWS best practices, includes user support contact)*:
@@ -276,8 +276,8 @@ In the **Privacy Practices** (or submission confirmation) **Additional Notes / T
 
 ## 4. What to Expect After Clicking Submit & Future Updates
 
-- **Initial Review Timeline:** Because `http://*/*` + `https://*/*` `host_permissions` require manual review, expect **`3–7` business days** for `v0.2.10` (status in dashboard changes from `Pending review` → `Published`).
-- **Subsequent Updates (`v0.2.11+`):** Once `host_permissions` have been approved on your initial release, routine bug-fix and model updates that do **not** add new permissions in `manifest.json` typically pass review in **under 24 hours**.
+- **Initial Review Timeline:** Because `http://*/*` + `https://*/*` `host_permissions` require manual review, expect **`3–7` business days** for `v0.2.11` (status in dashboard changes from `Pending review` → `Published`).
+- **Subsequent Updates (`v0.2.12+`):** Once `host_permissions` have been approved on your initial release, routine bug-fix and model updates that do **not** add new permissions in `manifest.json` typically pass review in **under 24 hours**.
 - **Checklist for Every Future Update:**
   1. Bump `"version"` in `extension-mv3/manifest.json` (CWS rejects any ZIP whose version is `<=` the previously uploaded version, even if the previous upload was cancelled).
   2. Add a row to the `Version History` table in `extension-mv3/CHROMEWEBSTORE.md`.

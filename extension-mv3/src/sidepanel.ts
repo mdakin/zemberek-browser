@@ -1,3 +1,4 @@
+import { LIMITS } from "./shared/protocol";
 import type { TokenDisambiguation, WasmSpanIssue } from "./wasm/zemberek-client";
 
 const statusEl = document.getElementById("sp-status") as HTMLSpanElement;
@@ -14,6 +15,52 @@ const morphContainer = document.getElementById("sp-morph") as HTMLDivElement;
 
 const copyTimers = new WeakMap<HTMLButtonElement, number>();
 let lastCopyMessage = "";
+let draftSaveTimer: number | null = null;
+let isBusy = false;
+
+function setActionButtonsBusy(busy: boolean): void {
+  isBusy = busy;
+  btnCheck.disabled = busy;
+  btnNormalize.disabled = busy;
+  btnDeasc.disabled = busy;
+  btnMorph.disabled = busy;
+}
+
+function scheduleDraftSave(rawValue: string): void {
+  if (draftSaveTimer !== null) {
+    window.clearTimeout(draftSaveTimer);
+  }
+  draftSaveTimer = window.setTimeout(() => {
+    draftSaveTimer = null;
+    const bounded =
+      rawValue.length > LIMITS.DRAFT_STORAGE_MAX_CHARS
+        ? rawValue.slice(0, LIMITS.DRAFT_STORAGE_MAX_CHARS)
+        : rawValue;
+    void chrome.storage.local.set({ zmbk_scratch_draft: bounded }).catch(() => null);
+  }, LIMITS.DRAFT_SAVE_DEBOUNCE_MS);
+}
+
+function saveDraftImmediate(rawValue: string): Promise<void> {
+  if (draftSaveTimer !== null) {
+    window.clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+  }
+  const bounded =
+    rawValue.length > LIMITS.DRAFT_STORAGE_MAX_CHARS
+      ? rawValue.slice(0, LIMITS.DRAFT_STORAGE_MAX_CHARS)
+      : rawValue;
+  return chrome.storage.local
+    .set({ zmbk_scratch_draft: bounded })
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
+function showContainerMessage(container: HTMLElement, text: string): void {
+  const span = document.createElement("span");
+  span.className = "meta";
+  span.textContent = text;
+  container.replaceChildren(span);
+}
 
 function reportCopyResult(button: HTMLButtonElement, ok: boolean): void {
   const tip = button.nextElementSibling as HTMLElement | null;
@@ -55,26 +102,35 @@ function reportCopyResult(button: HTMLButtonElement, ok: boolean): void {
 
 function resetPanelsToIdle(): void {
   statusEl.textContent = "";
-  const emptyIssues = document.createElement("span");
-  emptyIssues.className = "meta";
-  emptyIssues.textContent = "Henüz denetim çalıştırılmadı.";
-  issuesContainer.replaceChildren(emptyIssues);
-
-  const emptyMorph = document.createElement("span");
-  emptyMorph.className = "meta";
-  emptyMorph.textContent = 'Çözümleme görmek için "Çözümle" düğmesine tıklayın.';
-  morphContainer.replaceChildren(emptyMorph);
+  showContainerMessage(issuesContainer, "Henüz denetim çalıştırılmadı.");
+  showContainerMessage(
+    morphContainer,
+    'Çözümleme görmek için "Çözümle" düğmesine tıklayın.'
+  );
 }
 
 async function initSidePanel(): Promise<void> {
   const saved = await chrome.storage.local.get("zmbk_scratch_draft");
   if (typeof saved.zmbk_scratch_draft === "string") {
-    editorEl.value = saved.zmbk_scratch_draft;
+    editorEl.value = saved.zmbk_scratch_draft.slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
   }
 }
 
+editorEl.addEventListener("paste", (ev) => {
+  const pasted = ev.clipboardData?.getData("text") ?? "";
+  if (!pasted) return;
+  const selLen = Math.max(
+    0,
+    (editorEl.selectionEnd ?? 0) - (editorEl.selectionStart ?? 0)
+  );
+  const projected = editorEl.value.length - selLen + pasted.length;
+  if (projected > LIMITS.SIDE_PANEL_MAX_CHARS) {
+    statusEl.textContent = `En fazla ${LIMITS.SIDE_PANEL_MAX_CHARS.toLocaleString("tr-TR")} karakter`;
+  }
+});
+
 editorEl.addEventListener("input", () => {
-  void chrome.storage.local.set({ zmbk_scratch_draft: editorEl.value });
+  scheduleDraftSave(editorEl.value);
 });
 
 function renderIssues(
@@ -84,23 +140,21 @@ function renderIssues(
 ): void {
   if (skippedNonTurkish) {
     statusEl.textContent = "";
-    const nonTrMsg = document.createElement("span");
-    nonTrMsg.className = "meta";
-    nonTrMsg.textContent = "Metin Türkçe olarak algılanmadığı için öneri gösterilmedi.";
-    issuesContainer.replaceChildren(nonTrMsg);
+    showContainerMessage(
+      issuesContainer,
+      "Metin Türkçe olarak algılanmadığı için öneri gösterilmedi."
+    );
     return;
   }
 
   statusEl.textContent = issues.length > 0 ? `${issues.length} öneri` : "";
   if (issues.length === 0) {
-    const cleanMsg = document.createElement("span");
-    cleanMsg.className = "meta";
-    cleanMsg.textContent = "Yazım veya ek hatası bulunamadı.";
-    issuesContainer.replaceChildren(cleanMsg);
+    showContainerMessage(issuesContainer, "Yazım veya ek hatası bulunamadı.");
     return;
   }
 
-  const rows = issues.map((iss) => {
+  const visibleIssues = issues.slice(0, LIMITS.SIDE_PANEL_MAX_ISSUE_ROWS);
+  const rows: HTMLElement[] = visibleIssues.map((iss) => {
     const row = document.createElement("div");
     row.className = "issue-row";
 
@@ -117,7 +171,7 @@ function renderIssues(
         editorEl.value.slice(0, iss.utf16Start) +
         iss.replacement +
         editorEl.value.slice(iss.utf16End);
-      void chrome.storage.local.set({ zmbk_scratch_draft: editorEl.value });
+      void saveDraftImmediate(editorEl.value);
       void runCheck();
     });
 
@@ -125,22 +179,52 @@ function renderIssues(
     return row;
   });
 
+  if (issues.length > visibleIssues.length) {
+    const moreNote = document.createElement("span");
+    moreNote.className = "meta";
+    moreNote.textContent = `İlk ${visibleIssues.length} öneri gösteriliyor (toplam ${issues.length}).`;
+    rows.push(moreNote);
+  }
+
   issuesContainer.replaceChildren(...rows);
+}
+
+function checkSidePanelMaxChars(text: string): boolean {
+  if (text.length <= LIMITS.SIDE_PANEL_MAX_CHARS) {
+    return true;
+  }
+  const maxFmt = LIMITS.SIDE_PANEL_MAX_CHARS.toLocaleString("tr-TR");
+  statusEl.textContent = `En fazla ${maxFmt} karakter`;
+  showContainerMessage(
+    issuesContainer,
+    `Metin çok uzun (${text.length.toLocaleString("tr-TR")} karakter). Tek seferde en fazla ${maxFmt} karakter işlenebilir.`
+  );
+  return false;
 }
 
 async function runCheck(): Promise<void> {
   const text = editorEl.value;
-  if (!text.trim()) return;
-  const reply = await chrome.runtime.sendMessage({
-    type: "PROXY_OFFSCREEN",
-    payload: { type: "CHECK_PARAGRAPH", text },
-  });
-  if (reply?.ok && Array.isArray(reply.issues)) {
-    renderIssues(
-      text,
-      reply.issues as WasmSpanIssue[],
-      Boolean(reply.skippedNonTurkish)
-    );
+  if (!text.trim() || isBusy) return;
+  if (!checkSidePanelMaxChars(text)) return;
+
+  setActionButtonsBusy(true);
+  try {
+    const reply = await chrome.runtime.sendMessage({
+      type: "PROXY_OFFSCREEN",
+      payload: { type: "CHECK_PARAGRAPH", text },
+    });
+    if (reply?.ok && Array.isArray(reply.issues)) {
+      renderIssues(
+        text,
+        reply.issues as WasmSpanIssue[],
+        Boolean(reply.skippedNonTurkish)
+      );
+    } else if (reply?.error) {
+      statusEl.textContent = "Sınır aşıldı";
+      showContainerMessage(issuesContainer, String(reply.error));
+    }
+  } finally {
+    setActionButtonsBusy(false);
   }
 }
 
@@ -148,70 +232,148 @@ btnCheck.addEventListener("click", () => void runCheck());
 
 btnNormalize.addEventListener("click", () => {
   void (async () => {
-    if (!editorEl.value.trim()) return;
-    const reply = await chrome.runtime.sendMessage({
-      type: "PROXY_OFFSCREEN",
-      payload: { type: "NORMALIZE", text: editorEl.value },
-    });
-    if (reply?.ok && typeof reply.result === "string") {
-      editorEl.value = reply.result;
-      await chrome.storage.local.set({ zmbk_scratch_draft: editorEl.value });
-      await runCheck();
+    const text = editorEl.value;
+    if (!text.trim() || isBusy) return;
+    if (!checkSidePanelMaxChars(text)) return;
+
+    setActionButtonsBusy(true);
+    let updated = false;
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "NORMALIZE", text },
+      });
+      if (reply?.ok && typeof reply.result === "string") {
+        editorEl.value = reply.result;
+        await saveDraftImmediate(editorEl.value);
+        updated = true;
+      } else if (reply?.error) {
+        statusEl.textContent = "Sınır aşıldı";
+        showContainerMessage(issuesContainer, String(reply.error));
+      }
+    } finally {
+      setActionButtonsBusy(false);
+    }
+    if (updated) {
+      if (editorEl.value.length <= LIMITS.POPUP_MAX_CHARS) {
+        await runCheck();
+      } else {
+        statusEl.textContent = "Düzeltildi";
+      }
     }
   })();
 });
 
 btnDeasc.addEventListener("click", () => {
   void (async () => {
-    if (!editorEl.value.trim()) return;
-    const reply = await chrome.runtime.sendMessage({
-      type: "PROXY_OFFSCREEN",
-      payload: { type: "DEASCIIFY", text: editorEl.value },
-    });
-    if (reply?.ok && typeof reply.result === "string") {
-      editorEl.value = reply.result;
-      await chrome.storage.local.set({ zmbk_scratch_draft: editorEl.value });
-      await runCheck();
+    const text = editorEl.value;
+    if (!text.trim() || isBusy) return;
+    if (!checkSidePanelMaxChars(text)) return;
+
+    setActionButtonsBusy(true);
+    let updated = false;
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "DEASCIIFY", text },
+      });
+      if (reply?.ok && typeof reply.result === "string") {
+        editorEl.value = reply.result;
+        await saveDraftImmediate(editorEl.value);
+        updated = true;
+      } else if (reply?.error) {
+        statusEl.textContent = "Sınır aşıldı";
+        showContainerMessage(issuesContainer, String(reply.error));
+      }
+    } finally {
+      setActionButtonsBusy(false);
+    }
+    if (updated) {
+      if (editorEl.value.length <= LIMITS.POPUP_MAX_CHARS) {
+        await runCheck();
+      } else {
+        statusEl.textContent = "Tamamlandı";
+      }
     }
   })();
 });
 
 btnMorph.addEventListener("click", () => {
   void (async () => {
-    if (!editorEl.value.trim()) return;
-    const reply = await chrome.runtime.sendMessage({
-      type: "PROXY_OFFSCREEN",
-      payload: { type: "ANALYZE", text: editorEl.value },
-    });
-    if (reply?.ok && Array.isArray(reply.tokens)) {
-      const tokens = reply.tokens as TokenDisambiguation[];
-      const rows = tokens.map((tok) => {
-        const row = document.createElement("div");
-        row.className = "morph-row";
+    if (isBusy) return;
+    const selStart = editorEl.selectionStart ?? 0;
+    const selEnd = editorEl.selectionEnd ?? 0;
+    const selectedText =
+      selEnd > selStart ? editorEl.value.slice(selStart, selEnd) : "";
+    const targetText = selectedText.trim() ? selectedText : editorEl.value;
+    if (!targetText.trim()) return;
 
-        const head = document.createElement("div");
-        head.className = "morph-head";
+    if (targetText.length > LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS) {
+      const maxFmt = LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS.toLocaleString("tr-TR");
+      statusEl.textContent = `En fazla ${maxFmt} karakter`;
+      showContainerMessage(
+        morphContainer,
+        `Çözümle en fazla ${maxFmt} karakter üzerinde çalışır (şu an ${targetText.length.toLocaleString("tr-TR")} karakter). Metni kısaltın veya çözümlemek istediğiniz cümleyi seçip tekrar tıklayın.`
+      );
+      return;
+    }
 
-        const title = document.createElement("strong");
-        title.textContent = `${tok.surface} → ${tok.lemma}`;
-
-        const posBadge = document.createElement("span");
-        posBadge.className = "pos-pill";
-        posBadge.textContent = tok.secondaryPos
-          ? `${tok.pos} · ${tok.secondaryPos}`
-          : tok.pos;
-
-        head.replaceChildren(title, posBadge);
-
-        const detail = document.createElement("div");
-        detail.className = "mono";
-        // Insert zero-width break opportunities after '+' and '|' so long agglutinative chains wrap cleanly at morpheme boundaries
-        detail.textContent = tok.analysis.replace(/([+|])/g, "$1\u200B");
-
-        row.replaceChildren(head, detail);
-        return row;
+    setActionButtonsBusy(true);
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "ANALYZE", text: targetText },
       });
-      morphContainer.replaceChildren(...rows);
+      if (reply?.ok && Array.isArray(reply.tokens)) {
+        const allTokens = reply.tokens as TokenDisambiguation[];
+        const visibleTokens = allTokens.slice(
+          0,
+          LIMITS.SIDE_PANEL_MAX_ANALYZE_TOKENS
+        );
+        const rows: HTMLElement[] = visibleTokens.map((tok) => {
+          const row = document.createElement("div");
+          row.className = "morph-row";
+
+          const head = document.createElement("div");
+          head.className = "morph-head";
+
+          const title = document.createElement("strong");
+          title.textContent = `${tok.surface} → ${tok.lemma}`;
+
+          const posBadge = document.createElement("span");
+          posBadge.className = "pos-pill";
+          posBadge.textContent = tok.secondaryPos
+            ? `${tok.pos} · ${tok.secondaryPos}`
+            : tok.pos;
+
+          head.replaceChildren(title, posBadge);
+
+          const detail = document.createElement("div");
+          detail.className = "mono";
+          // Insert zero-width break opportunities after '+' and '|' so long agglutinative chains wrap cleanly at morpheme boundaries
+          detail.textContent = tok.analysis.replace(/([+|])/g, "$1\u200B");
+
+          row.replaceChildren(head, detail);
+          return row;
+        });
+
+        if (allTokens.length > visibleTokens.length) {
+          const moreNote = document.createElement("span");
+          moreNote.className = "meta";
+          moreNote.textContent = `İlk ${visibleTokens.length} sözcük gösteriliyor.`;
+          rows.push(moreNote);
+        }
+
+        statusEl.textContent = selectedText.trim()
+          ? `Seçim: ${visibleTokens.length} sözcük`
+          : "";
+        morphContainer.replaceChildren(...rows);
+      } else if (reply?.error) {
+        statusEl.textContent = "Sınır aşıldı";
+        showContainerMessage(morphContainer, String(reply.error));
+      }
+    } finally {
+      setActionButtonsBusy(false);
     }
   })();
 });
@@ -229,8 +391,12 @@ btnCopy.addEventListener("click", () => {
 });
 
 btnClear.addEventListener("click", () => {
+  if (draftSaveTimer !== null) {
+    window.clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+  }
   editorEl.value = "";
-  void chrome.storage.local.remove("zmbk_scratch_draft");
+  void chrome.storage.local.remove("zmbk_scratch_draft").catch(() => null);
   resetPanelsToIdle();
   editorEl.focus();
 });

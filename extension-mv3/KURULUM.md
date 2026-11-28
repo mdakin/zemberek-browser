@@ -1,13 +1,13 @@
-# Zemberek Türkçe Asistan (Chrome MV3 v0.2.10) — Kurulum, Test ve Davranış Rehberi
+# Zemberek Türkçe Asistan (Chrome MV3 v0.2.11) — Kurulum, Test ve Davranış Rehberi
 
-Bu klasördeki **`zemberek-chrome-extension-v0.2.10.zip`** paketi, Zemberek'in Rust + WebAssembly motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı** çalıştıran eklentinin kurulabilir sürümüdür.
+Bu klasördeki **`zemberek-chrome-extension-v0.2.11.zip`** paketi, Zemberek'in Rust + WebAssembly motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı** çalıştıran eklentinin kurulabilir sürümüdür.
 
 ---
 
 ## 1. Hızlı Kurulum (1 Dakika — Windows / macOS / Linux)
 
-1. **`zemberek-chrome-extension-v0.2.10.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.10` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
-   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.10.zip -d zemberek-chrome-extension`
+1. **`zemberek-chrome-extension-v0.2.11.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.11` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
+   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.11.zip -d zemberek-chrome-extension`
 2. Google Chrome adres çubuğuna **`chrome://extensions`** yazıp Enter'a basın.
 3. Sağ üst köşedeki **Geliştirici modu (Developer mode)** anahtarını **AÇIK** konuma getirin.
 4. Sol üstte beliren **Paketlenmemiş öğe yükle (Load unpacked)** düğmesine tıklayın ve çıkarttığınız klasörü seçin.
@@ -38,6 +38,9 @@ Bu klasördeki **`zemberek-chrome-extension-v0.2.10.zip`** paketi, Zemberek'in R
 6. **Uçtan Uca Rust + WebAssembly Hız ve Bellek İyileştirmeleri (`v0.2.10`):**
    - **%100 Java Zemberek Paritesiyle 1.6x–2.1x Daha Hızlı Denetim:** Morfoloji (`MorphScratch`), Viterbi belirsizlik giderici, bağlamsal normalizer (`NormScratch` + `SuffixChainFilter`), deasciifier ve Wasm önbellek katmanlarında yapılan sıfır-tahsisli (zero-allocation) iyileştirmelerle 20 kelimelik önbelleksiz paragraf denetimi **`0.50 ms`** seviyesine inmiş, geçici bellek tahsisleri **`%51`** azaltılmıştır.
    - **Daha Düşük ve Sabit Bellek İzleri:** Paylaşımlı Wasm doğrusal belleği **Core Lite** modunda **`4.50 MiB`**, **Studio** modunda **`46.44 MiB`** (`-0.50 MiB`) düzeyindedir (`100.000` cümle boyunca **`0 byte`** bellek sızıntısı; sıkıştırılmış `.wasm` ikilisi **`339 KiB`**). İçerik Güvenlik Politikası da `object-src 'none'` ile sıkılaştırılmıştır.
+7. **Büyük Metin, Seçim Odaklı Çözümleme ve Girdi Korumaları (`v0.2.11`):**
+   - **Yan Panel ve Açılır Pencere Sınırları:** Yan Panel **Düzelt / Deasciify / Denetle** işlemleri `20.000` karaktere kadar çok paragraflı metinleri parçalı (chunked) olarak güvenle işler; **Çözümle** ise `1.500` karaktere (veya uzun taslak içinde **fareyle seçtiğiniz cümleye**) uygulanır. Araç çubuğu Popup alanı hızlı kullanım için `5.000` karakterle sınırlandırılmıştır.
+   - **Devasa Metin Kutuları ve Bozuk Tekil Dizgeler:** Sayfa içindeki çok büyük metin/log kutularında (`contenteditable > 15.000`, ayna `<textarea> > 5.000` karakter) Zemberek paylaşımlı Wasm çalışanını kilitlememek için otomatik çekilir ve alanı Chrome'un yerleşik yazım denetimine bırakır; `96` karakteri aşan boşluksuz Base64/URL blokları ve geçersiz çok kelimeli özel sözlük girdileri güvenle elenir.
 
 ---
 

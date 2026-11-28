@@ -802,7 +802,8 @@ fn build_span_token(
     let limit = apos_rel.filter(|&a| a > 0).unwrap_or(orig_chars.len());
     let casing = detect_casing_chars(&orig_chars, limit);
     let contains_dig = orig_chars.iter().copied().any(is_java_digit);
-    let immutable = is_roman_numeral(orig)
+    let immutable = orig_chars.len() > 96
+        || is_roman_numeral(orig)
         || (apos_rel.is_none() && (is_camel_case_identifier(orig) || contains_dig));
 
     DeascToken {

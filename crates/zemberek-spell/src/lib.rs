@@ -640,8 +640,11 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
         scratch: &mut AnalyzerScratch,
     ) -> Vec<ScoredCandidate> {
         let stripped = strip_standard_apostrophes(word);
+        if stripped.len() > 192 {
+            return Vec::new();
+        }
         let normalized = TurkishAlphabet::normalize(&stripped);
-        if normalized.is_empty() {
+        if normalized.is_empty() || normalized.len() > 192 {
             return Vec::new();
         }
         let mut input_stack = [0u16; 64];

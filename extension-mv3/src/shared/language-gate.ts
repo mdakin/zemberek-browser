@@ -129,22 +129,23 @@ export function isSentenceLikelyTurkish(
   sentence: string,
   client: ZemberekWasmClient
 ): boolean {
-  const quick = classifyTextOrthography(sentence);
+  const bounded = sentence.length > 2_000 ? sentence.slice(0, 2_000) : sentence;
+  const quick = classifyTextOrthography(bounded);
   if (quick === "tr") return true;
   if (quick === "non-tr") return false;
 
-  const alphaTokens = sentence.match(ALPHA_TOKEN_RE);
+  const alphaTokens = bounded.match(ALPHA_TOKEN_RE);
   if (!alphaTokens || alphaTokens.length === 0) return true;
 
   // Inspect raw + deasciified morphological analyses
-  const rawAnalyses = client.analyzeDisambiguate(sentence).filter((t) => /\p{L}/u.test(t.surface));
+  const rawAnalyses = client.analyzeDisambiguate(bounded).filter((t) => /\p{L}/u.test(t.surface));
   if (rawAnalyses.length === 0) return true;
 
   let knownCount = rawAnalyses.filter((t) => t.known).length;
 
   if (knownCount * 2 < rawAnalyses.length) {
-    const deasc = client.deasciify(sentence, "disambiguation");
-    if (deasc !== sentence) {
+    const deasc = client.deasciify(bounded, "disambiguation");
+    if (deasc !== bounded) {
       const deascAnalyses = client
         .analyzeDisambiguate(deasc)
         .filter((t) => /\p{L}/u.test(t.surface));
@@ -163,15 +164,15 @@ export function isSentenceLikelyTurkish(
   // Single-word or 2-word ASCII typo fallback: check if normalization produces a known Turkish word
   // via 1-edit Turkish morphophonemic repair (e.g. "herkez" -> "herkes", "kitablar" -> "kitaplar")
   if (total <= 2) {
-    const norm = client.normalize(sentence);
-    if (norm && norm !== sentence) {
+    const norm = client.normalize(bounded);
+    if (norm && norm !== bounded) {
       const normAnalyses = client
         .analyzeDisambiguate(norm)
         .filter((t) => /\p{L}/u.test(t.surface));
       if (normAnalyses.length > 0 && normAnalyses.every((t) => t.known)) {
         // Guard against short 2-3 letter English words accidentally matching a Turkish word
         const minLen = Math.min(...alphaTokens.map((w) => w.length));
-        if (minLen >= 5 || TURKISH_ASCII_CLUE_RE.test(sentence.toLowerCase())) {
+        if (minLen >= 5 || TURKISH_ASCII_CLUE_RE.test(bounded.toLowerCase())) {
           return true;
         }
       }

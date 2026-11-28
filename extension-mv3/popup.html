@@ -212,6 +212,12 @@
         outline-offset: 2px;
       }
 
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+        pointer-events: none;
+      }
+
       #btn-normalize,
       #btn-deasciify {
         flex: 1;
@@ -405,6 +411,7 @@
 
     <textarea
       id="scratch-input"
+      maxlength="5000"
       placeholder="Metni buraya yazın veya yapıştırın…"
     ></textarea>
 

@@ -1,4 +1,4 @@
-import type { ExtensionSettings } from "./shared/protocol";
+import { LIMITS, type ExtensionSettings } from "./shared/protocol";
 
 const scratchInput = document.getElementById("scratch-input") as HTMLTextAreaElement;
 const btnNormalize = document.getElementById("btn-normalize") as HTMLButtonElement;
@@ -11,8 +11,30 @@ const btnOpenSettings = document.getElementById("btn-open-settings") as HTMLButt
 
 const copyTimers = new WeakMap<HTMLButtonElement, number>();
 let lastCopyMessage = "";
+let draftSaveTimer: number | null = null;
+let isBusy = false;
 
-function reportCopyResult(button: HTMLButtonElement, ok: boolean): void {
+function setPopupBusy(busy: boolean): void {
+  isBusy = busy;
+  btnNormalize.disabled = busy;
+  btnDeasciify.disabled = busy;
+}
+
+function schedulePopupDraftSave(val: string): void {
+  if (draftSaveTimer !== null) {
+    window.clearTimeout(draftSaveTimer);
+  }
+  draftSaveTimer = window.setTimeout(() => {
+    draftSaveTimer = null;
+    const bounded =
+      val.length > LIMITS.POPUP_MAX_CHARS
+        ? val.slice(0, LIMITS.POPUP_MAX_CHARS)
+        : val;
+    void chrome.storage.local.set({ zmbk_scratch_draft: bounded }).catch(() => null);
+  }, LIMITS.DRAFT_SAVE_DEBOUNCE_MS);
+}
+
+function reportCopyResult(button: HTMLButtonElement, ok: boolean, customMsg?: string): void {
   const tip = button.nextElementSibling as HTMLElement | null;
   const prevTimer = copyTimers.get(button);
   if (prevTimer !== undefined) {
@@ -21,7 +43,7 @@ function reportCopyResult(button: HTMLButtonElement, ok: boolean): void {
   button.removeAttribute("data-copied");
   button.removeAttribute("data-failed");
 
-  let message = ok ? "Kopyalandı" : "Kopyalanamadı";
+  let message = customMsg ?? (ok ? "Kopyalandı" : "Kopyalanamadı");
   if (message === lastCopyMessage) {
     message += "\u00A0";
   }
@@ -64,7 +86,13 @@ async function refreshPopupState(): Promise<void> {
   ]);
 
   if (typeof savedDraft.zmbk_scratch_draft === "string" && !scratchInput.value) {
-    scratchInput.value = savedDraft.zmbk_scratch_draft;
+    // Do not clobber longer Side Panel drafts simply by opening the Popup
+    if (savedDraft.zmbk_scratch_draft.length <= LIMITS.POPUP_MAX_CHARS) {
+      scratchInput.value = savedDraft.zmbk_scratch_draft;
+    } else {
+      scratchInput.placeholder =
+        "Uzun taslak Yan Panelde kayıtlı (5.000+ karakter)…";
+    }
   }
 
   if (stateResp?.ok) {
@@ -74,7 +102,7 @@ async function refreshPopupState(): Promise<void> {
 }
 
 scratchInput.addEventListener("input", () => {
-  void chrome.storage.local.set({ zmbk_scratch_draft: scratchInput.value });
+  schedulePopupDraftSave(scratchInput.value);
 });
 
 toggleEnabled.addEventListener("change", () => {
@@ -89,31 +117,71 @@ toggleEnabled.addEventListener("change", () => {
 
 btnNormalize.addEventListener("click", () => {
   void (async () => {
-    if (!scratchInput.value.trim()) return;
-    const reply = await chrome.runtime.sendMessage({
-      type: "PROXY_OFFSCREEN",
-      payload: { type: "NORMALIZE", text: scratchInput.value },
-    });
-    if (reply?.ok && typeof reply.result === "string") {
-      scratchInput.value = reply.result;
-      await chrome.storage.local.set({ zmbk_scratch_draft: scratchInput.value });
+    const text = scratchInput.value;
+    if (!text.trim() || isBusy) return;
+    if (text.length > LIMITS.POPUP_MAX_CHARS) {
+      reportCopyResult(
+        btnCopy,
+        false,
+        `En fazla ${LIMITS.POPUP_MAX_CHARS.toLocaleString("tr-TR")} karakter`
+      );
+      return;
+    }
+    setPopupBusy(true);
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "NORMALIZE", text },
+      });
+      if (reply?.ok && typeof reply.result === "string") {
+        scratchInput.value = reply.result;
+        if (draftSaveTimer !== null) {
+          window.clearTimeout(draftSaveTimer);
+          draftSaveTimer = null;
+        }
+        await chrome.storage.local
+          .set({ zmbk_scratch_draft: scratchInput.value.slice(0, LIMITS.POPUP_MAX_CHARS) })
+          .catch(() => null);
+      }
+    } finally {
+      setPopupBusy(false);
     }
   })();
 });
 
 btnDeasciify.addEventListener("click", () => {
   void (async () => {
-    if (!scratchInput.value.trim()) return;
-    const reply = await chrome.runtime.sendMessage({
-      type: "PROXY_OFFSCREEN",
-      payload: {
-        type: "DEASCIIFY",
-        text: scratchInput.value,
-      },
-    });
-    if (reply?.ok && typeof reply.result === "string") {
-      scratchInput.value = reply.result;
-      await chrome.storage.local.set({ zmbk_scratch_draft: scratchInput.value });
+    const text = scratchInput.value;
+    if (!text.trim() || isBusy) return;
+    if (text.length > LIMITS.POPUP_MAX_CHARS) {
+      reportCopyResult(
+        btnCopy,
+        false,
+        `En fazla ${LIMITS.POPUP_MAX_CHARS.toLocaleString("tr-TR")} karakter`
+      );
+      return;
+    }
+    setPopupBusy(true);
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: {
+          type: "DEASCIIFY",
+          text,
+        },
+      });
+      if (reply?.ok && typeof reply.result === "string") {
+        scratchInput.value = reply.result;
+        if (draftSaveTimer !== null) {
+          window.clearTimeout(draftSaveTimer);
+          draftSaveTimer = null;
+        }
+        await chrome.storage.local
+          .set({ zmbk_scratch_draft: scratchInput.value.slice(0, LIMITS.POPUP_MAX_CHARS) })
+          .catch(() => null);
+      }
+    } finally {
+      setPopupBusy(false);
     }
   })();
 });
@@ -131,8 +199,12 @@ btnCopy.addEventListener("click", () => {
 });
 
 btnClear.addEventListener("click", () => {
+  if (draftSaveTimer !== null) {
+    window.clearTimeout(draftSaveTimer);
+    draftSaveTimer = null;
+  }
   scratchInput.value = "";
-  void chrome.storage.local.remove("zmbk_scratch_draft");
+  void chrome.storage.local.remove("zmbk_scratch_draft").catch(() => null);
   scratchInput.focus();
 });
 

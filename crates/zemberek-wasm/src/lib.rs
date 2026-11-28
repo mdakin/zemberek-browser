@@ -23,6 +23,7 @@ use zemberek_tok::{span_tokenize, CasingShape, TurkishSentenceExtractor};
 
 pub const INPUT_BUF_CAP: usize = 64 * 1024;
 pub const OUTPUT_BUF_CAP: usize = 128 * 1024;
+pub const MAX_ANALYZE_TOKENS: usize = 300;
 
 pub const CAP_MORPH: u32 = 1 << 0;
 pub const CAP_SPELL: u32 = 1 << 1;
@@ -683,6 +684,7 @@ fn append_uncovered_spell_issues(
         for idx in 0..toks.len() {
             let tok = &toks[idx];
             if tok.is_immutable()
+                || tok.surface.len() > 192
                 || tok.contains_digit()
                 || tok.surface.chars().count() < 3
                 || tok.lower.bytes().any(|b| matches!(b, b'w' | b'x' | b'q'))
@@ -845,6 +847,7 @@ fn check_paragraph_lite(pipe: &mut FullPipeline<'static>, paragraph: &str) -> Ve
         for idx in 0..toks.len() {
             let tok = &toks[idx];
             if tok.is_immutable()
+                || tok.surface.len() > 192
                 || tok.contains_digit()
                 || tok.surface.chars().count() < 2
             {
@@ -1119,18 +1122,19 @@ fn push_json_escaped(out: &mut String, s: &str) {
     out.push('"');
 }
 
-/// Analyzes and contextually disambiguates a sentence/token in `INPUT_BUF[0..in_len]`, writing a
-/// compact JSON array of token analyses into `OUTPUT_BUF` for UI POS/lemma badges.
+/// Analyzes and contextually disambiguates text in `INPUT_BUF[0..in_len]`, segmenting sentences
+/// before trigram Viterbi decoding and writing up to `MAX_ANALYZE_TOKENS` compact JSON token
+/// analyses into `OUTPUT_BUF` (guaranteed never to overflow `OUTPUT_BUF_CAP`).
 #[no_mangle]
 pub extern "C" fn zmbk_analyze_disambiguate(in_len: u32) -> i32 {
     unsafe {
-        let Ok(sentence) = read_input_utf8(in_len) else {
+        let Ok(text) = read_input_utf8(in_len) else {
             return -2;
         };
         let Some(ref mut pipe) = (*ENGINE.0.get()).pipeline else {
             return -1;
         };
-        if sentence.trim().is_empty() {
+        if text.trim().is_empty() {
             return write_output_bytes(b"[]");
         }
         pipe.ensure_disambig_ready();
@@ -1139,62 +1143,92 @@ pub extern "C" fn zmbk_analyze_disambiguate(in_len: u32) -> i32 {
         } else {
             Some(&pipe.dynamic_trie)
         };
-        let mut was = pipe
-            .morph_strict
-            .analyze_sentence(sentence, dyn_opt, &mut pipe.scratch);
-        for wa in &mut was {
-            if wa.analyses.iter().all(|a| a.is_unknown()) {
-                let inf_wa =
-                    pipe.morph_informal
-                        .analyze_word(&wa.input, dyn_opt, &mut pipe.scratch);
-                if inf_wa.analyses.iter().any(|a| !a.is_unknown()) {
-                    *wa = inf_wa;
-                }
+
+        let spans = TurkishSentenceExtractor::DEFAULT.from_paragraph_spans(text);
+        let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(spans.len().max(1));
+        if spans.is_empty() {
+            ranges.push((0, text.len()));
+        } else {
+            for sp in spans {
+                ranges.push((sp.utf8_start, sp.utf8_end));
             }
         }
-        let chosen_indices = if let Some((ref dis, ref mut dscratch)) = pipe.disambig {
-            dis.best_indices(&pipe.morph_informal, &was, DecodeMode::Viterbi, dscratch)
-                .0
-        } else {
-            vec![0usize; was.len()]
-        };
 
-        let mut json = String::with_capacity(was.len() * 96 + 4);
+        let mut json = String::with_capacity(1024);
+        let mut entry_buf = String::with_capacity(256);
         json.push('[');
-        for (idx, wa) in was.iter().enumerate() {
-            if idx > 0 {
-                json.push(',');
+        let mut emitted = 0usize;
+
+        'sent_loop: for (s_start, s_end) in ranges {
+            let sentence = text[s_start..s_end].trim();
+            if sentence.is_empty() {
+                continue;
             }
-            let best = wa.analyses.get(chosen_indices[idx]);
-            json.push_str("{\"surface\":");
-            push_json_escaped(&mut json, &wa.input);
-            if let Some(sa) = best {
-                let lemma = sa.item.lemma(&pipe.graph);
-                let ppos = sa.pos(&pipe.morph_informal.fst).short_form();
-                let spos = sa.item.secondary_pos(&pipe.graph);
-                let spos_str = if spos == SecondaryPos::None {
-                    ""
-                } else {
-                    spos.name()
-                };
-                let formatted = sa.format_long(&pipe.graph, &pipe.morph_informal.fst);
-                let known = !sa.is_unknown() && !sa.is_runtime(&pipe.graph);
-                json.push_str(",\"lemma\":");
-                push_json_escaped(&mut json, &lemma);
-                json.push_str(",\"pos\":");
-                push_json_escaped(&mut json, ppos);
-                json.push_str(",\"secondaryPos\":");
-                push_json_escaped(&mut json, spos_str);
-                json.push_str(",\"analysis\":");
-                push_json_escaped(&mut json, &formatted);
-                json.push_str(",\"known\":");
-                json.push_str(if known { "true" } else { "false" });
+            let mut was = pipe
+                .morph_strict
+                .analyze_sentence(sentence, dyn_opt, &mut pipe.scratch);
+            for wa in &mut was {
+                if wa.analyses.iter().all(|a| a.is_unknown()) {
+                    let inf_wa =
+                        pipe.morph_informal
+                            .analyze_word(&wa.input, dyn_opt, &mut pipe.scratch);
+                    if inf_wa.analyses.iter().any(|a| !a.is_unknown()) {
+                        *wa = inf_wa;
+                    }
+                }
+            }
+            let chosen_indices = if let Some((ref dis, ref mut dscratch)) = pipe.disambig {
+                dis.best_indices(&pipe.morph_informal, &was, DecodeMode::Viterbi, dscratch)
+                    .0
             } else {
-                json.push_str(
-                    ",\"lemma\":\"UNK\",\"pos\":\"Unk\",\"secondaryPos\":\"\",\"analysis\":\"?\",\"known\":false",
-                );
+                vec![0usize; was.len()]
+            };
+
+            for (idx, wa) in was.iter().enumerate() {
+                if emitted >= MAX_ANALYZE_TOKENS {
+                    break 'sent_loop;
+                }
+                entry_buf.clear();
+                if emitted > 0 {
+                    entry_buf.push(',');
+                }
+                let best = wa.analyses.get(chosen_indices[idx]);
+                entry_buf.push_str("{\"surface\":");
+                push_json_escaped(&mut entry_buf, &wa.input);
+                if let Some(sa) = best {
+                    let lemma = sa.item.lemma(&pipe.graph);
+                    let ppos = sa.pos(&pipe.morph_informal.fst).short_form();
+                    let spos = sa.item.secondary_pos(&pipe.graph);
+                    let spos_str = if spos == SecondaryPos::None {
+                        ""
+                    } else {
+                        spos.name()
+                    };
+                    let formatted = sa.format_long(&pipe.graph, &pipe.morph_informal.fst);
+                    let known = !sa.is_unknown() && !sa.is_runtime(&pipe.graph);
+                    entry_buf.push_str(",\"lemma\":");
+                    push_json_escaped(&mut entry_buf, &lemma);
+                    entry_buf.push_str(",\"pos\":");
+                    push_json_escaped(&mut entry_buf, ppos);
+                    entry_buf.push_str(",\"secondaryPos\":");
+                    push_json_escaped(&mut entry_buf, spos_str);
+                    entry_buf.push_str(",\"analysis\":");
+                    push_json_escaped(&mut entry_buf, &formatted);
+                    entry_buf.push_str(",\"known\":");
+                    entry_buf.push_str(if known { "true" } else { "false" });
+                } else {
+                    entry_buf.push_str(
+                        ",\"lemma\":\"UNK\",\"pos\":\"Unk\",\"secondaryPos\":\"\",\"analysis\":\"?\",\"known\":false",
+                    );
+                }
+                entry_buf.push('}');
+
+                if json.len() + entry_buf.len() + 1 > OUTPUT_BUF_CAP {
+                    break 'sent_loop;
+                }
+                json.push_str(&entry_buf);
+                emitted += 1;
             }
-            json.push('}');
         }
         json.push(']');
         write_output_bytes(json.as_bytes())
