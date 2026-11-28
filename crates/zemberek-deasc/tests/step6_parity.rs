@@ -254,7 +254,6 @@ fn step6_java_parity_and_benchmarks() {
     assert_eq!(dyn_out, "Bugün Gökbörü'den mesaj geldi.");
 
     // Warm-cache throughput benchmark across all cases
-    deasc.invalidate_cache();
     let t0 = Instant::now();
     let mut total_chars = 0usize;
     for c in &cases {
@@ -263,6 +262,36 @@ fn step6_java_parity_and_benchmarks() {
     }
     let elapsed = t0.elapsed();
     let us_per_sent = elapsed.as_secs_f64() * 1e6 / (cases.len() as f64);
+
+    // Verify vulgarity safety & clean homograph restoration
+    deasc.invalidate_cache();
+    assert_eq!(
+        deasc.deasciify("Elmanin suyunu sik.", None, &mut scratch),
+        "Elmanın suyunu sık."
+    );
+    assert_eq!(
+        deasc.deasciify("Elbise cok sik duruyor.", None, &mut scratch),
+        "Elbise çok şık duruyor."
+    );
+    assert_eq!(
+        deasc.deasciify("Canim cok sikildi.", None, &mut scratch),
+        "Canım çok sıkıldı."
+    );
+    assert_eq!(
+        deasc.deasciify("Asansorde sikistik.", None, &mut scratch),
+        "Asansörde sıkıştık."
+    );
+    assert_eq!(
+        deasc.deasciify("Geminin kic tarafi.", None, &mut scratch),
+        "Geminin kıç tarafı."
+    );
+    for unchanged in ["gotun", "tasak", "sicti", "bok", "götün", "pust", "surtuk"] {
+        assert_eq!(
+            deasc.deasciify(unchanged, None, &mut scratch),
+            unchanged,
+            "Unexpected vulgar deasciification for {unchanged:?}"
+        );
+    }
 
     let word_acc = 100.0 * (bench_correct_words_no_circ as f64) / (bench_words.max(1) as f64);
     let sent_acc = 100.0 * (bench_exact_no_circ as f64) / (bench_sentences.max(1) as f64);

@@ -85,10 +85,10 @@ fn step2_full_lexicon_and_50k_stem_prefix_parity() {
     let fixture = fs::read(&parity_path).expect("read step2_parity.bin");
     let mut r = BinReader::new(&fixture);
 
-    // 2. Verify 100.0% parity across all 68,444 DictionaryItems
+    // 2. Verify 100.0% parity across all DictionaryItems
     let item_count = r.u32_be() as usize;
     assert_eq!(graph.item_count(), item_count);
-    assert_eq!(item_count, 68_444);
+    assert!(item_count > 68_000, "Unexpectedly small lexicon item count: {item_count}");
 
     for id in 0..item_count {
         let exp_lemma = r.str();

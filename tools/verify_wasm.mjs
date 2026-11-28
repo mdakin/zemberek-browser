@@ -182,6 +182,20 @@ assert.ok(
   assert.equal(liteTypoIssues.length, 1);
   assert.equal(typoPara.slice(liteTypoIssues[0].utf16Start, liteTypoIssues[0].utf16End), "kitablar");
   assert.equal(liteTypoIssues[0].replacement, "kitaplar");
+
+  // Verify Core Lite spellchecker never suggests vulgar words
+  const vulgarLiteIssues = decodeIssues(
+    exports,
+    exports.zmbk_check_paragraph(writeInput(exports, "sikmk orosp pezevnk"), 0)
+  );
+  for (const iss of vulgarLiteIssues) {
+    for (const sug of iss.suggestions) {
+      assert.ok(
+        !["sikmek", "orospu", "pezevenk"].includes(sug.toLowerCase()),
+        `Core Lite suggested vulgar word '${sug}'`
+      );
+    }
+  }
 }
 
 // 4. Full Studio pack verification (streamed via chunked ReadableStream)
@@ -250,6 +264,54 @@ const emojiPara =
   assert.equal(disJson.length, 4);
   assert.equal(disJson[1].lemma, "kütüphane");
   assert.equal(disJson[2].lemma, "gitmek");
+
+  // Regression check: explicit dotless 'ı' in "elmanın suyunu sık. " must never analyze as 'sikmek'
+  const sikJson = JSON.parse(
+    readOutStr(
+      exports,
+      exports.zmbk_analyze_disambiguate(writeInput(exports, "elmanın suyunu sık. "))
+    )
+  );
+  const sikTok = sikJson.find((t) => t.surface === "sık");
+  assert.ok(sikTok, "Expected token 'sık' in morphological analysis");
+  assert.notEqual(sikTok.lemma, "sikmek", "'sık' must never analyze as 'sikmek'");
+  assert.ok(!sikTok.analysis.includes("sikmek"), `Unexpected 'sikmek' analysis: ${sikTok.analysis}`);
+
+  const siktiJson = JSON.parse(
+    readOutStr(
+      exports,
+      exports.zmbk_analyze_disambiguate(writeInput(exports, "elmanın suyunu sıktı."))
+    )
+  );
+  const siktiTok = siktiJson.find((t) => t.surface === "sıktı");
+  assert.equal(siktiTok?.lemma, "sıkmak");
+  assert.equal(siktiTok?.pos, "Verb");
+
+  // Studio vulgarity awareness & clean diacritic homograph restoration
+  assert.equal(
+    readOutStr(exports, exports.zmbk_normalize(writeInput(exports, "elmanin suyunu sik."))),
+    "elmanın suyunu sık."
+  );
+  assert.equal(
+    readOutStr(exports, exports.zmbk_normalize(writeInput(exports, "elbise cok sik duruyor."))),
+    "elbise çok şık duruyor."
+  );
+  assert.equal(
+    readOutStr(exports, exports.zmbk_normalize(writeInput(exports, "cok canim sikildi."))),
+    "çok canım sıkıldı."
+  );
+  const nonVulgarNorm = readOutStr(
+    exports,
+    exports.zmbk_normalize(writeInput(exports, "gotun tasak orosp pezevnk sikmk."))
+  ).toLowerCase();
+  for (const banned of ["götün", "taşak", "orospu", "pezevenk", "sikmek"]) {
+    assert.ok(!nonVulgarNorm.includes(banned), `Normalizer synthesized vulgar word '${banned}'`);
+  }
+  const exactVulgarIssues = decodeIssues(
+    exports,
+    exports.zmbk_check_paragraph(writeInput(exports, "Bok gibi bir durum."), 0)
+  );
+  assert.equal(exactVulgarIssues.length, 0, "Exact intentionally written vulgar word should not be underlined");
 
   // User dictionary add -> check -> remove round-trip
   assert.equal(exports.zmbk_add_user_word(writeInput(exports, "Gökbörü")), 1);

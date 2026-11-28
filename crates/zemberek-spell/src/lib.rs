@@ -818,7 +818,7 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             };
 
             for analysis in analyses {
-                if analysis.is_unknown() {
+                if analysis.is_unknown() || analysis.is_vulgar(&morph.graph) {
                     continue;
                 }
                 let formatted = WordAnalysisSurfaceFormatter::format_to_case(

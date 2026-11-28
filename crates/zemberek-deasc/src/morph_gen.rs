@@ -1,3 +1,4 @@
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -10,9 +11,10 @@ use zemberek_pack::morph_fst::MorphFstView;
 use crate::candidate::{add_if_surface_absent, Candidate};
 use crate::codec::{
     detect_casing_chars, has_letter_elongation, has_word_final_double_letter, high_harmonic_vowel,
-    is_camel_case_identifier, is_compatible_with_input, is_front_vowel, is_java_digit,
-    is_rounded_vowel, is_turkish_vowel, restore_numeral_apostrophe, spoken_turkish_number_stem,
-    squeeze_elongations, to_ascii_lower, u16_len, vowel_index, Casing, DeascToken,
+    is_camel_case_identifier, is_codec_apostrophe, is_compatible_with_input, is_front_vowel,
+    is_java_digit, is_rounded_vowel, is_turkish_vowel, restore_numeral_apostrophe,
+    spoken_turkish_number_stem, squeeze_elongations, to_ascii_lower, u16_len, vowel_index, Casing,
+    DeascToken,
 };
 use crate::priors::LexiconPriors;
 
@@ -80,7 +82,7 @@ impl MorphemeMetaLookup {
 }
 
 /// Exact port of `MorphologicalCandidateGenerator`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct MorphologicalCandidateGenerator<'a> {
     pub graph: LexiconGraph<'a>,
     pub fst: MorphFstView<'a>,
@@ -293,20 +295,10 @@ impl<'a> MorphologicalCandidateGenerator<'a> {
         let mut morph_ids_buf = Vec::with_capacity(16);
 
         for sa in &analyses {
-            if sa.is_unknown() {
+            if sa.is_unknown() || sa.is_vulgar(&self.graph) || self.is_false_friend_analysis(sa) {
                 continue;
             }
-            let spos = sa.item.secondary_pos(&self.graph);
-            if spos == SecondaryPos::Abbreviation && sa.morphemes.len() > 1 {
-                continue;
-            }
-            if spos == SecondaryPos::ProperNoun && sa.pos(&self.fst) == PrimaryPos::Verb {
-                continue;
-            }
-            if self.is_corrupted_dotless_proper_noun(&sa.item) {
-                continue;
-            }
-
+            let informal = sa.contains_informal_morpheme(&self.fst);
             morph_ids_buf.clear();
             morph_ids_buf.extend(sa.morphemes.iter().map(|m| m.morpheme_id));
 
@@ -316,6 +308,9 @@ impl<'a> MorphologicalCandidateGenerator<'a> {
             {
                 let surf = TurkishAlphabet::to_lower_tr(&generated.surface);
                 if u16_len(&surf) != ascii_u16_len || to_ascii_lower(&surf) != ascii_lower {
+                    continue;
+                }
+                if informal && self.is_vulgar_surface(&surf, dynamic, scratch) {
                     continue;
                 }
                 collector.register(self, surf.clone(), sa, false, 0);
@@ -464,7 +459,7 @@ impl<'a> MorphologicalCandidateGenerator<'a> {
         let mut morph_ids_buf = Vec::with_capacity(16);
 
         for sa in &analyses {
-            if sa.is_unknown() {
+            if sa.is_unknown() || sa.is_vulgar(&self.graph) {
                 continue;
             }
             let sa_stem_ascii = to_ascii_lower(sa.stem());
@@ -545,6 +540,55 @@ impl<'a> MorphologicalCandidateGenerator<'a> {
             );
         }
         Vec::new()
+    }
+
+    pub fn is_vulgar_surface(
+        &self,
+        lower_surface: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> bool {
+        if u16_len(lower_surface) < 2 {
+            return false;
+        }
+        let query = normalize_for_vulgar_check(lower_surface);
+        if query.is_empty() || !self.graph.has_vulgar_stem_prefix(&query) {
+            return false;
+        }
+        let analyses = RuleBasedAnalyzer {
+            graph: self.graph,
+            fst: self.fst,
+            allow_informal: true,
+            ascii_tolerant: false,
+        }
+        .analyze(&query, dynamic, scratch);
+        let mut saw_formal_vulgar = false;
+        let mut saw_informal_vulgar = false;
+        let mut saw_informal_clean = false;
+        for sa in &analyses {
+            if sa.is_unknown() || sa.is_runtime(&self.graph) || self.is_false_friend_analysis(sa) {
+                continue;
+            }
+            let vulgar = sa.is_vulgar(&self.graph);
+            if !sa.contains_informal_morpheme(&self.fst) {
+                if !vulgar {
+                    return false;
+                }
+                saw_formal_vulgar = true;
+            } else if vulgar {
+                saw_informal_vulgar = true;
+            } else {
+                saw_informal_clean = true;
+            }
+        }
+        saw_formal_vulgar || (saw_informal_vulgar && !saw_informal_clean)
+    }
+
+    fn is_false_friend_analysis(&self, sa: &SingleAnalysis) -> bool {
+        let spos = sa.item.secondary_pos(&self.graph);
+        (spos == SecondaryPos::Abbreviation && sa.morphemes.len() > 1)
+            || (spos == SecondaryPos::ProperNoun && sa.pos(&self.fst) == PrimaryPos::Verb)
+            || self.is_corrupted_dotless_proper_noun(&sa.item)
     }
 
     fn analyze_ascii_informal(
@@ -782,6 +826,25 @@ impl CandidateCollector {
             score_new,
         ));
     }
+}
+
+fn normalize_for_vulgar_check(lower_surface: &str) -> Cow<'_, str> {
+    let needs_norm = lower_surface
+        .bytes()
+        .any(|b| b == b'.' || b == b'\'' || b == b'`' || b >= 0x80)
+        && lower_surface.chars().any(|c| {
+            c == '.' || is_codec_apostrophe(c) || TurkishAlphabet::normalize_circumflex_char(c) != c
+        });
+    if !needs_norm {
+        return Cow::Borrowed(lower_surface);
+    }
+    let mut out = String::with_capacity(lower_surface.len());
+    for c in lower_surface.chars() {
+        if c != '.' && !is_codec_apostrophe(c) {
+            out.push(TurkishAlphabet::normalize_circumflex_char(c));
+        }
+    }
+    Cow::Owned(out)
 }
 
 fn insert_char_at_u16(s: &str, char_idx: usize, ch: char) -> String {

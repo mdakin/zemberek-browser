@@ -760,11 +760,31 @@ async function runRealChromiumE2E() {
           type: "PROXY_OFFSCREEN",
           payload: { type: "NORMALIZE", text: "Hemen konrol yapalım." }
         });
+        const sikAnalyze = await chrome.runtime.sendMessage({
+          type: "PROXY_OFFSCREEN",
+          payload: { type: "ANALYZE", text: "elmanın suyunu sık. " }
+        });
+        const siktiAnalyze = await chrome.runtime.sendMessage({
+          type: "PROXY_OFFSCREEN",
+          payload: { type: "ANALYZE", text: "elmanın suyunu sıktı." }
+        });
+        const sikNorm = await chrome.runtime.sendMessage({
+          type: "PROXY_OFFSCREEN",
+          payload: { type: "NORMALIZE", text: "elmanin suyunu sik." }
+        });
+        const vulgarTyposCheck = await chrome.runtime.sendMessage({
+          type: "PROXY_OFFSCREEN",
+          payload: { type: "CHECK_PARAGRAPH", text: "sikmk orosp pezevnk gotun tasak." }
+        });
         return {
           words: res.userWords,
           issueCount: check.issues.length,
           konrolRep: konrolStandalone.issues[0]?.replacement,
           konrolSentNorm: konrolSentNorm.result,
+          sikTok: sikAnalyze.tokens?.find((t) => t.surface === "sık"),
+          siktiTok: siktiAnalyze.tokens?.find((t) => t.surface === "sıktı"),
+          sikNorm: sikNorm.result,
+          vulgarTypoSuggestions: (vulgarTyposCheck.issues || []).flatMap((i) => i.suggestions || []),
         };
       })()`
     );
@@ -772,6 +792,17 @@ async function runRealChromiumE2E() {
     assert.equal(dictResult.issueCount, 0, "Added custom proper noun must produce 0 issues");
     assert.equal(dictResult.konrolRep, "kontrol", "Standalone 'konrol' must suggest 'kontrol'");
     assert.equal(dictResult.konrolSentNorm, "Hemen kontrol yapalım.", "'konrol' in unattested bigram context must normalize to 'kontrol'");
+    assert.notEqual(dictResult.sikTok?.lemma, "sikmek", "'elmanın suyunu sık.' must never analyze 'sık' as 'sikmek'");
+    assert.ok(!dictResult.sikTok?.analysis?.includes("sikmek"), `Unexpected 'sikmek' in analysis: ${dictResult.sikTok?.analysis}`);
+    assert.equal(dictResult.siktiTok?.lemma, "sıkmak", "'elmanın suyunu sıktı.' must analyze 'sıktı' as 'sıkmak'");
+    assert.equal(dictResult.siktiTok?.pos, "Verb");
+    assert.equal(dictResult.sikNorm, "elmanın suyunu sık.", "'elmanin suyunu sik.' must normalize to 'elmanın suyunu sık.'");
+    for (const banned of ["sikmek", "orospu", "pezevenk", "götün", "taşak"]) {
+      assert.ok(
+        !dictResult.vulgarTypoSuggestions.map((s) => s.toLowerCase()).includes(banned),
+        `MV3 spellcheck must never suggest vulgar word '${banned}'`
+      );
+    }
 
     // Verify Options page (`options.html`) loads & updates engineProfile / circumflexMode
     const { targetId: optTarget } = await cdp.send("Target.createTarget", {

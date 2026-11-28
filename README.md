@@ -4,7 +4,7 @@ Browser extensions, zero-copy Rust + WebAssembly Turkish NLP engine, and modern 
 
 ## Repository Contents
 
-- **[`extension-mv3/`](extension-mv3/) — Zemberek Turkish Writing Assistant (Manifest V3, `v0.2.6`):**
+- **[`extension-mv3/`](extension-mv3/) — Zemberek Turkish Writing Assistant (Manifest V3, `v0.2.9`):**
   - 100% offline, zero-network Turkish spellchecker, clitic (`-de/-da`, `mi`, `ki`) split/merge detector, contextual normalizer, deasciifier, and morphological studio for Chrome, Edge, Brave, and Chromium browsers.
   - Non-destructive `CSS.highlights` + Shadow-DOM `<textarea>` mirror overlays, automatic native browser spellcheck coexistence, 3-layer per-sentence non-Turkish language gating, and inflected custom user dictionary (`DynamicStemTrie`).
   - Guides: [`extension-mv3/KURULUM.md`](extension-mv3/KURULUM.md) | [`extension-mv3/CHROMEWEBSTORE.md`](extension-mv3/CHROMEWEBSTORE.md) | [`PRIVACY.md`](PRIVACY.md)

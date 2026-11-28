@@ -57,7 +57,39 @@ impl<'a> LexiconGraph<'a> {
         }
     }
 
+    /// Returns `true` if any static stem matching a prefix of `input` carries `RootAttribute::Vulgar`.
+    pub fn has_vulgar_stem_prefix(&self, input: &str) -> bool {
+        let mut found = false;
+        self.walk_exact_static_targets(input, |_, _, targets| {
+            found = targets
+                .iter()
+                .any(|t| crate::analysis::AnalysisItem::Static(t.item_id()).is_vulgar(self));
+            !found
+        });
+        found
+    }
+
     fn find_exact_static(&self, input: &str, out: &mut Vec<StemMatch>) {
+        self.walk_exact_static_targets(input, |consumed_bytes, consumed_chars, targets| {
+            let surf = &input[..consumed_bytes];
+            for &t in targets {
+                out.push(StemMatch {
+                    consumed_input_bytes: consumed_bytes,
+                    consumed_chars,
+                    canonical_surface: String::from(surf),
+                    target: t,
+                    source: StemSource::Static,
+                });
+            }
+            true
+        });
+    }
+
+    fn walk_exact_static_targets(
+        &self,
+        input: &str,
+        mut on_targets: impl FnMut(usize, usize, &[PackedStemTarget]) -> bool,
+    ) {
         let pool = self.lexicon.utf8_pool();
         let trie = &self.stem_trie;
         let in_bytes = input.as_bytes();
@@ -97,17 +129,8 @@ impl<'a> LexiconGraph<'a> {
             node_idx = c_idx;
 
             let targets = trie.node_targets(node_idx);
-            if !targets.is_empty() {
-                let surf = &input[..consumed_bytes];
-                for &t in targets {
-                    out.push(StemMatch {
-                        consumed_input_bytes: consumed_bytes,
-                        consumed_chars,
-                        canonical_surface: String::from(surf),
-                        target: t,
-                        source: StemSource::Static,
-                    });
-                }
+            if !targets.is_empty() && !on_targets(consumed_bytes, consumed_chars, targets) {
+                break;
             }
         }
     }

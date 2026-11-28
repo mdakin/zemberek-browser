@@ -242,6 +242,32 @@ fn step5_clean_lm_and_spellchecker_java_parity() {
     );
     assert_eq!(ranked.first().map(String::as_str), Some("kitaplar"));
 
+    // 5. Verify exact vulgar words pass check(), while suggestions never return vulgar words
+    for exact in ["bok", "orospu", "pezevenk", "sikmek", "düzüşmek", "kıç"] {
+        assert!(
+            spell.check(exact, &morph, None, &mut scratch),
+            "Expected check() to accept valid word {exact:?}"
+        );
+    }
+    let banned = ["bok", "boktan", "orospu", "pezevenk", "sikmek", "götün", "taşak"];
+    for typo in ["orosp", "pezevnk", "sikmk", "gotun", "tasak", "boktn"] {
+        let sugs = spell.suggest_scored(typo, &morph, None, &mut scratch);
+        for c in &sugs {
+            assert!(
+                !banned.contains(&c.surface.as_str()),
+                "Spellchecker suggested vulgar word {:?} for {typo:?}",
+                c.surface
+            );
+        }
+    }
+    assert!(
+        spell
+            .suggest_scored("kic", &morph, None, &mut scratch)
+            .iter()
+            .any(|c| c.surface == "kıç"),
+        "Unmarked word 'kıç' should still be suggested for 'kic'"
+    );
+
     eprintln!(
         "Step 5 parity PASSED: SECT_CLEAN_LM={} B ({:.2} MiB) | SECT_ENDING_TRIE={} B ({:.1} KiB, {} nodes) | stem_trie_build={:.2} ms | lm_cases={} | checks={} | suggest_words={} (total_cands={}, {:.2} µs/word)",
         clean_lm_bytes.len(),

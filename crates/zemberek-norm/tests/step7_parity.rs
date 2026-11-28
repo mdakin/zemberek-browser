@@ -218,6 +218,42 @@ fn step7_java_parity_and_diagnostics() {
         "Custom user words must produce 0 false-positive issues, got {clean_dyn_issues:?}"
     );
 
+    // Reset dynamic caches and verify vulgarity safety + clean diacritic restoration
+    norm.rebuild_dynamic_caches(None);
+    assert_eq!(
+        norm.normalize("elmanin suyunu sik.", None, &mut scratch),
+        "elmanın suyunu sık."
+    );
+    assert_eq!(
+        norm.normalize("elbise cok sik duruyor.", None, &mut scratch),
+        "elbise çok şık duruyor."
+    );
+    assert_eq!(
+        norm.normalize("cok canim sikildi.", None, &mut scratch),
+        "çok canım sıkıldı."
+    );
+    assert_eq!(
+        norm.normalize("asansorde sikistik.", None, &mut scratch),
+        "asansörde sıkıştık."
+    );
+    assert_eq!(
+        norm.normalize("Çocuğun kemerini sik.", None, &mut scratch),
+        "Çocuğun kemerini sık."
+    );
+    assert_eq!(
+        norm.normalize("bok gibi olmus.", None, &mut scratch),
+        "bok gibi olmuş."
+    );
+    let non_vulgar_out = norm
+        .normalize("orosp pezevnk sikmk gotun tasak boook.", None, &mut scratch)
+        .to_lowercase();
+    for banned in ["orospu", "pezevenk", "sikmek", "götün", "taşak", "bok"] {
+        assert!(
+            !non_vulgar_out.contains(banned),
+            "Normalizer synthesized vulgar word {banned:?} in {non_vulgar_out:?}"
+        );
+    }
+
     // Warm single-sentence throughput benchmark
     let t0 = Instant::now();
     let mut sink = 0usize;

@@ -347,7 +347,7 @@ impl<'a> LatticeDeasciifier<'a> {
 
         let mut merged = Vec::with_capacity(base_morph.len() + 2);
         merged.extend(base_morph.iter().cloned());
-        merge_confusion_candidates(&mut merged, confusion, ascii_lower, false);
+        self.merge_confusion_candidates(&mut merged, confusion, ascii_lower, false, None, scratch);
         if merged.is_empty() {
             return CachedPlainToken {
                 base_morph,
@@ -381,7 +381,14 @@ impl<'a> LatticeDeasciifier<'a> {
         let confusion =
             self.priors
                 .get_confusion(&token.ascii_lower, token.casing, token.sentence_start);
-        merge_confusion_candidates(&mut candidates, confusion, &token.original, pin_dotless_i);
+        self.merge_confusion_candidates(
+            &mut candidates,
+            confusion,
+            &token.original,
+            pin_dotless_i,
+            dynamic,
+            scratch,
+        );
 
         let supplement = candidates.is_empty()
             || (confusion.is_none() && self.needs_character_supplement(token, &candidates));
@@ -398,10 +405,21 @@ impl<'a> LatticeDeasciifier<'a> {
             }
 
             let max_char_cands = if candidates.is_empty() { 2 } else { 1 };
+            let input_lower = to_turkish_lower(&token.original);
+            let has_clean_candidates = !candidates.is_empty();
             for cs in self
                 .char_model
                 .decode_top_candidates(text_u16, token, max_char_cands)
             {
+                if self.should_skip_vulgar_surface(
+                    &cs.surface,
+                    &input_lower,
+                    has_clean_candidates,
+                    dynamic,
+                    scratch,
+                ) {
+                    break;
+                }
                 if is_compatible_with_input(&token.original, &cs.surface, pin_dotless_i) {
                     add_if_surface_absent(&mut candidates, Candidate::oov(&cs.surface, 0));
                 }
@@ -586,6 +604,48 @@ impl<'a> LatticeDeasciifier<'a> {
                 .any(|c| c.secondary_pos == SecondaryPos::ProperNoun);
         }
         false
+    }
+
+    fn should_skip_vulgar_surface(
+        &self,
+        surface: &str,
+        input_lower: &str,
+        has_clean_candidates: bool,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> bool {
+        (surface != input_lower || has_clean_candidates)
+            && self.morph_gen.is_vulgar_surface(surface, dynamic, scratch)
+    }
+
+    fn merge_confusion_candidates(
+        &self,
+        candidates: &mut Vec<Candidate>,
+        confusion: Option<ConfusionSetView<'_>>,
+        input_original: &str,
+        pin_dotless_i: bool,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) {
+        let Some(cs) = confusion else {
+            return;
+        };
+        let input_lower = to_turkish_lower(input_original);
+        let has_clean_candidates = !candidates.is_empty();
+        for idx in 0..cs.len() {
+            let surf = cs.surface(idx);
+            if is_compatible_with_input(input_original, surf, pin_dotless_i)
+                && !self.should_skip_vulgar_surface(
+                    surf,
+                    &input_lower,
+                    has_clean_candidates,
+                    dynamic,
+                    scratch,
+                )
+            {
+                add_if_surface_absent(candidates, Candidate::oov(surf, 0));
+            }
+        }
     }
 }
 
@@ -796,23 +856,6 @@ fn refine_single_position(
         true
     } else {
         false
-    }
-}
-
-fn merge_confusion_candidates(
-    candidates: &mut Vec<Candidate>,
-    confusion: Option<ConfusionSetView<'_>>,
-    input_original: &str,
-    pin_dotless_i: bool,
-) {
-    let Some(cs) = confusion else {
-        return;
-    };
-    for idx in 0..cs.len() {
-        let surf = cs.surface(idx);
-        if is_compatible_with_input(input_original, surf, pin_dotless_i) {
-            add_if_surface_absent(candidates, Candidate::oov(surf, 0));
-        }
     }
 }
 
