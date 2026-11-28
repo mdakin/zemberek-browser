@@ -11,6 +11,13 @@ pub enum StemSource {
     Dynamic,
 }
 
+/// Compact zero-allocation exact static stem match used on `RuleBasedAnalyzer`'s fast path.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ExactStemMatch {
+    pub consumed_bytes: u16,
+    pub target: PackedStemTarget,
+}
+
 /// Matched stem transition produced by `find_prefix_matches`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StemMatch {
@@ -57,6 +64,35 @@ impl<'a> LexiconGraph<'a> {
         }
     }
 
+    /// Fast zero-allocation check: returns `true` iff any static or dynamic stem (under ASCII-tolerant
+    /// matching) consumes strictly more than `min_exclusive_chars` characters of `input`.
+    pub fn has_ascii_stem_longer_than(
+        &self,
+        input: &str,
+        min_exclusive_chars: usize,
+        dynamic: Option<&DynamicStemTrie>,
+    ) -> bool {
+        if let Some(dyn_trie) = dynamic {
+            if dyn_trie.has_ascii_stem_longer_than(input, min_exclusive_chars) {
+                return true;
+            }
+        }
+        if min_exclusive_chars >= self.stem_trie.max_stem_char_len() {
+            return false;
+        }
+        has_ascii_static_stem_longer_than(
+            &self.stem_trie,
+            self.lexicon.utf8_pool(),
+            input,
+            0,
+            0,
+            0,
+            true,
+            false,
+            min_exclusive_chars,
+        )
+    }
+
     /// Returns `true` if any static stem matching a prefix of `input` carries `RootAttribute::Vulgar`.
     pub fn has_vulgar_stem_prefix(&self, input: &str) -> bool {
         let mut found = false;
@@ -67,6 +103,23 @@ impl<'a> LexiconGraph<'a> {
             !found
         });
         found
+    }
+
+    pub(crate) fn find_exact_static_compact(&self, input: &str, out: &mut Vec<ExactStemMatch>) {
+        out.clear();
+        if input.is_empty() {
+            return;
+        }
+        self.walk_exact_static_targets(input, |consumed_bytes, _, targets| {
+            let cb = consumed_bytes as u16;
+            for &t in targets {
+                out.push(ExactStemMatch {
+                    consumed_bytes: cb,
+                    target: t,
+                });
+            }
+            true
+        });
     }
 
     fn find_exact_static(&self, input: &str, out: &mut Vec<StemMatch>) {
@@ -297,6 +350,94 @@ fn walk_ascii_tolerant(
         );
         canon_buf.truncate(prev_canon_len);
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn has_ascii_static_stem_longer_than(
+    trie: &StemTrieView<'_>,
+    pool: &str,
+    input: &str,
+    node_idx: usize,
+    in_byte_pos: usize,
+    in_char_pos: usize,
+    exact_so_far: bool,
+    stem_has_ascii_rel: bool,
+    min_exclusive_chars: usize,
+) -> bool {
+    if in_byte_pos >= input.len() || in_char_pos >= trie.max_stem_char_len() {
+        return false;
+    }
+    let parent = trie.node(node_idx);
+    let children = trie.children_of(node_idx);
+    if children.is_empty() {
+        return false;
+    }
+    let first_in_ch = input[in_byte_pos..].chars().next().unwrap();
+    let first_in_ascii = TurkishAlphabet::get_ascii_equal(first_in_ch);
+    let base_idx = parent.first_child_idx();
+
+    for (offset, &child) in children.iter().enumerate() {
+        let fb = child.first_byte(pool);
+        if fb < 0x80 {
+            let fc = fb as char;
+            if fc != first_in_ch && TurkishAlphabet::get_ascii_equal(fc) != first_in_ascii {
+                continue;
+            }
+        }
+        let lbl = trie.edge_label(child, pool);
+        let mut in_it = input[in_byte_pos..].chars();
+        let mut cur_bytes = in_byte_pos;
+        let mut cur_chars = in_char_pos;
+        let mut cur_exact = exact_so_far;
+        let mut cur_has_rel = stem_has_ascii_rel;
+        let mut matched = true;
+
+        for edge_ch in lbl.chars() {
+            let Some(in_ch) = in_it.next() else {
+                matched = false;
+                break;
+            };
+            if in_ch != edge_ch
+                && TurkishAlphabet::get_ascii_equal(in_ch)
+                    != TurkishAlphabet::get_ascii_equal(edge_ch)
+            {
+                matched = false;
+                break;
+            };
+            if in_ch != edge_ch {
+                cur_exact = false;
+            }
+            if is_ascii_related_char(edge_ch) {
+                cur_has_rel = true;
+            }
+            cur_bytes += in_ch.len_utf8();
+            cur_chars += 1;
+        }
+        if !matched || cur_chars > trie.max_stem_char_len() {
+            continue;
+        }
+        let child_idx = base_idx + offset;
+        if cur_chars > min_exclusive_chars
+            && (cur_exact || cur_has_rel)
+            && !trie.node_targets(child_idx).is_empty()
+        {
+            return true;
+        }
+        if has_ascii_static_stem_longer_than(
+            trie,
+            pool,
+            input,
+            child_idx,
+            cur_bytes,
+            cur_chars,
+            cur_exact,
+            cur_has_rel,
+            min_exclusive_chars,
+        ) {
+            return true;
+        }
+    }
+    false
 }
 
 fn dedup_per_prefix_len(matches: &mut Vec<StemMatch>) {

@@ -67,9 +67,34 @@ const fn const_java_hc(bytes: &[u8]) -> i32 {
 
 const HC_2_COLON: i32 = const_java_hc(b"2:");
 const HC_3_COLON: i32 = const_java_hc(b"3:");
+const HC_4_COLON: i32 = const_java_hc(b"4:");
 const HC_9_COLON: i32 = const_java_hc(b"9:");
+const HC_10_COLON: i32 = const_java_hc(b"10:");
+const HC_10B_COLON: i32 = const_java_hc(b"10b:");
+const HC_10C_COLON: i32 = const_java_hc(b"10c:");
 const HC_15_COLON: i32 = const_java_hc(b"15:");
 const HC_17_COLON: i32 = const_java_hc(b"17:");
+const HC_P_INIT_PROPER: i32 = const_java_hc(b"P:INIT_PROPER:");
+const HC_P_PROPER: i32 = const_java_hc(b"P:PROPER:");
+
+const HC_20_PREFIXES: [i32; 16] = [
+    const_java_hc(b"20:0-"),
+    const_java_hc(b"20:1-"),
+    const_java_hc(b"20:2-"),
+    const_java_hc(b"20:3-"),
+    const_java_hc(b"20:4-"),
+    const_java_hc(b"20:5-"),
+    const_java_hc(b"20:6-"),
+    const_java_hc(b"20:7-"),
+    const_java_hc(b"20:8-"),
+    const_java_hc(b"20:9-"),
+    const_java_hc(b"20:10-"),
+    const_java_hc(b"20:11-"),
+    const_java_hc(b"20:12-"),
+    const_java_hc(b"20:13-"),
+    const_java_hc(b"20:14-"),
+    const_java_hc(b"20:15-"),
+];
 
 fn java_hc_and_u16_len(s: &str) -> (i32, u16) {
     let mut h: i32 = 0;
@@ -136,6 +161,28 @@ struct ExactCandKey {
     morph_ids: [u8; 14],
 }
 
+#[inline]
+fn compute_surf_flags(sa: &SingleAnalysis, sec_pos: SecondaryPos) -> u8 {
+    let stem = sa.stem();
+    let has_ending = sa.morphemes.iter().skip(1).any(|m| !m.surface.is_empty());
+    let is_dot = stem == "." && !has_ending;
+    let starts_lt = stem.starts_with('<') || (stem.is_empty() && sa.ending().starts_with('<'));
+    let case_bits = if !starts_lt && sec_pos == SecondaryPos::ProperNoun {
+        let first_ch = stem
+            .chars()
+            .next()
+            .or_else(|| sa.morphemes.iter().skip(1).find_map(|m| m.surface.chars().next()));
+        match first_ch {
+            Some(c) if c.is_uppercase() => 1u8,
+            Some(c) if c.is_lowercase() => 2u8,
+            _ => 0u8,
+        }
+    } else {
+        0u8
+    };
+    case_bits | (if is_dot { 4 } else { 0 }) | (if starts_lt { 8 } else { 0 })
+}
+
 impl ExactCandKey {
     #[inline]
     fn from_analysis(sa: &SingleAnalysis, sec_pos: SecondaryPos) -> Option<(Self, u64)> {
@@ -145,24 +192,7 @@ impl ExactCandKey {
         if sa.morphemes.len() > 14 {
             return None;
         }
-        let stem = sa.stem();
-        let has_ending = sa.morphemes.iter().skip(1).any(|m| !m.surface.is_empty());
-        let is_dot = stem == "." && !has_ending;
-        let starts_lt = stem.starts_with('<') || (stem.is_empty() && sa.ending().starts_with('<'));
-        let case_bits = if !starts_lt && sec_pos == SecondaryPos::ProperNoun {
-            let first_ch = stem
-                .chars()
-                .next()
-                .or_else(|| sa.morphemes.iter().skip(1).find_map(|m| m.surface.chars().next()));
-            match first_ch {
-                Some(c) if c.is_uppercase() => 1u8,
-                Some(c) if c.is_lowercase() => 2u8,
-                _ => 0u8,
-            }
-        } else {
-            0u8
-        };
-        let surf_flags = case_bits | (if is_dot { 4 } else { 0 }) | (if starts_lt { 8 } else { 0 });
+        let surf_flags = compute_surf_flags(sa, sec_pos);
 
         let mut morph_ids = [0u8; 14];
         let mut h = (item_id as u64)
@@ -184,23 +214,87 @@ impl ExactCandKey {
     }
 }
 
-#[derive(Debug)]
-struct IgEntry {
-    text: String,
+const RUNTIME_CAND_BITS: u32 = 9; // 512 2-way slots (~22 KiB) for numerals, dates, and OOV proper nouns
+const RUNTIME_CAND_SIZE: usize = 1 << RUNTIME_CAND_BITS;
+const RUNTIME_CAND_MASK: usize = RUNTIME_CAND_SIZE - 1;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct RuntimeCandKey {
+    lemma_len: u8,
+    lemma_bytes: [u8; 23],
+    primary_pos: u8,
+    sec_pos: u8,
+    surf_flags: u8,
+    morph_len: u8,
+    morph_ids: [u8; 14],
+}
+
+impl RuntimeCandKey {
+    #[inline]
+    fn from_analysis(sa: &SingleAnalysis) -> Option<(Self, u64)> {
+        let AnalysisItem::Runtime {
+            ref lemma,
+            primary_pos,
+            secondary_pos,
+            ..
+        } = sa.item
+        else {
+            return None;
+        };
+        let lb = lemma.as_bytes();
+        if lb.len() > 23 || sa.morphemes.len() > 14 {
+            return None;
+        }
+        let surf_flags = compute_surf_flags(sa, secondary_pos);
+        let mut lemma_bytes = [0u8; 23];
+        lemma_bytes[..lb.len()].copy_from_slice(lb);
+
+        let mut h = 0xCBF2_9CE4_8422_2325u64
+            ^ ((primary_pos as u64) << 16)
+            ^ ((secondary_pos as u64) << 24)
+            ^ ((surf_flags as u64) << 32);
+        for &b in lb {
+            h = (h ^ (b as u64)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        let mut morph_ids = [0u8; 14];
+        for (i, md) in sa.morphemes.iter().enumerate() {
+            morph_ids[i] = md.morpheme_id;
+            h = (h ^ (md.morpheme_id as u64)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        Some((
+            Self {
+                lemma_len: lb.len() as u8,
+                lemma_bytes,
+                primary_pos: primary_pos as u8,
+                sec_pos: secondary_pos as u8,
+                surf_flags,
+                morph_len: sa.morphemes.len() as u8,
+                morph_ids,
+            },
+            h,
+        ))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct IgSpan {
+    start: u16,
+    end: u16,
     hc: i32,
     u16_len: u16,
 }
 
 #[derive(Debug)]
 struct CandTemplate {
-    lemma: String,
+    r_ig: String,
+    lemma_len: u16,
     lemma_hc: i32,
     lemma_u16_len: u16,
-    igs: Vec<IgEntry>,
-    r_ig: String,
+    ig_count: u8,
+    igs_inline: [IgSpan; 4],
+    igs_extra: Vec<IgSpan>,
     r_ig_hc: i32,
     r_ig_u16_len: u16,
-    last_group: String,
     last_group_hc: i32,
     last_group_u16_len: u16,
     f2_prefix_hc: Option<i32>,
@@ -218,6 +312,38 @@ struct CandTemplate {
     ig_joined_hash: u64,
     r_ig_hash: u64,
     bi_state_hash: u64,
+}
+
+impl CandTemplate {
+    #[inline]
+    fn lemma_str(&self) -> &str {
+        &self.r_ig[..self.lemma_len as usize]
+    }
+
+    #[inline]
+    fn ig_len(&self) -> usize {
+        self.ig_count as usize
+    }
+
+    #[inline]
+    fn ig_at(&self, idx: usize) -> (IgSpan, &str) {
+        let sp = if idx < 4 {
+            self.igs_inline[idx]
+        } else {
+            self.igs_extra[idx - 4]
+        };
+        (sp, &self.r_ig[sp.start as usize..sp.end as usize])
+    }
+
+    #[inline]
+    fn last_group_str(&self) -> &str {
+        let n = self.ig_count as usize;
+        if n == 0 {
+            ""
+        } else {
+            self.ig_at(n - 1).1
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -250,7 +376,7 @@ impl HypNode {
     const NONE: u32 = u32::MAX;
 }
 
-const CACHE_BITS: u32 = 16; // 65,536 slots (matches Java `TRANSITION_CACHE_BITS = 16`)
+const CACHE_BITS: u32 = 14; // 16,384 interleaved slots (1.0 MiB total across 4 tables — fits in L2/L3!)
 const CACHE_SIZE: usize = 1 << CACHE_BITS;
 const CACHE_MASK: usize = CACHE_SIZE - 1;
 
@@ -262,17 +388,29 @@ const FP_BITMAP_BITS: u32 = 24; // 16,777,216 bits = 2 MiB exact 24-bit pre-filt
 const FP_BITMAP_MASK: u32 = (1 << FP_BITMAP_BITS) - 1;
 const FP_BITMAP_U64S: usize = (1 << FP_BITMAP_BITS) / 64;
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TransSlot {
+    key: u64,
+    val: f32,
+}
+
+impl TransSlot {
+    const EMPTY: Self = Self {
+        key: u64::MAX,
+        val: 0.0,
+    };
+}
+
 /// Strictly bounded L1 candidate, transition, and DP scratch space (`0` per-word heap allocations).
 pub struct DisambigScratch {
     cand_l1: Vec<Option<(ExactCandKey, Rc<CandTemplate>)>>,
-    bi_keys: Vec<u64>,
-    bi_vals: Vec<f32>,
-    f2_keys: Vec<u64>,
-    f2_vals: Vec<f32>,
-    f15_keys: Vec<u64>,
-    f15_vals: Vec<f32>,
-    f17_keys: Vec<u64>,
-    f17_vals: Vec<f32>,
+    runtime_cand_l1: Vec<Option<(RuntimeCandKey, Rc<CandTemplate>)>>,
+    unk_non_dot_tpl: Option<Rc<CandTemplate>>,
+    bi_cache: Vec<TransSlot>,
+    f2_cache: Vec<TransSlot>,
+    f15_cache: Vec<TransSlot>,
+    f17_cache: Vec<TransSlot>,
     hyp_arena: Vec<HypNode>,
     current_hyps: Vec<u32>,
     next_hyps: Vec<u32>,
@@ -295,14 +433,12 @@ impl DisambigScratch {
     pub fn new() -> Self {
         Self {
             cand_l1: alloc::vec![None; CAND_CACHE_SIZE],
-            bi_keys: alloc::vec![u64::MAX; CACHE_SIZE],
-            bi_vals: alloc::vec![0.0; CACHE_SIZE],
-            f2_keys: alloc::vec![u64::MAX; CACHE_SIZE],
-            f2_vals: alloc::vec![0.0; CACHE_SIZE],
-            f15_keys: alloc::vec![u64::MAX; CACHE_SIZE],
-            f15_vals: alloc::vec![0.0; CACHE_SIZE],
-            f17_keys: alloc::vec![u64::MAX; CACHE_SIZE],
-            f17_vals: alloc::vec![0.0; CACHE_SIZE],
+            runtime_cand_l1: alloc::vec![None; RUNTIME_CAND_SIZE],
+            unk_non_dot_tpl: None,
+            bi_cache: alloc::vec![TransSlot::EMPTY; CACHE_SIZE],
+            f2_cache: alloc::vec![TransSlot::EMPTY; CACHE_SIZE],
+            f15_cache: alloc::vec![TransSlot::EMPTY; CACHE_SIZE],
+            f17_cache: alloc::vec![TransSlot::EMPTY; CACHE_SIZE],
             hyp_arena: Vec::with_capacity(256),
             current_hyps: Vec::with_capacity(64),
             next_hyps: Vec::with_capacity(64),
@@ -317,67 +453,112 @@ impl DisambigScratch {
     }
 }
 
-impl CandTemplate {
-    #[allow(clippy::too_many_arguments)]
-    fn build(
-        lemma: String,
-        igs_raw: Vec<String>,
-        r_ig: String,
-        ig_joined: &str,
-        last_group: String,
-        uni_init: f32,
-        uni_non_init: f32,
-        c10b_score: f32,
-        c10c_score: f32,
-        is_non_begin_verb: bool,
-        is_end_or_dot: bool,
-    ) -> Rc<Self> {
-        let (lemma_hc, lemma_u16_len) = java_hc_and_u16_len(&lemma);
-        let (r_ig_hc, r_ig_u16_len) = java_hc_and_u16_len(&r_ig);
-        let (last_group_hc, last_group_u16_len) = java_hc_and_u16_len(&last_group);
-
-        let mut igs = Vec::with_capacity(igs_raw.len());
-        for text in igs_raw {
-            let (hc, u16_len) = java_hc_and_u16_len(&text);
-            igs.push(IgEntry { text, hc, u16_len });
+#[inline]
+fn fast_lookup_parts(
+    weights: &MphfI16WeightTableView<'_>,
+    fp_bitmap: &[u64; FP_BITMAP_U64S],
+    parts: &[&str],
+    prefix_hc: i32,
+    suf_hc: i32,
+    suf_u16_len: u16,
+) -> f32 {
+    if let Some(hc) = append_hc(prefix_hc, suf_hc, suf_u16_len) {
+        let fp27 = (hc as u32) & 0x07FF_FFFF;
+        let b = (fp27 & FP_BITMAP_MASK) as usize;
+        if (fp_bitmap[b >> 6] & (1u64 << (b & 63))) == 0 {
+            return 0.0;
         }
+        return weights.get_with_fp27(parts, fp27);
+    }
+    weights.get_str_parts(parts)
+}
+
+impl CandTemplate {
+    fn from_special(
+        tok: &str,
+        r_ig_str: &str,
+        is_end_or_dot: bool,
+        weights: &MphfI16WeightTableView<'_>,
+        fp_bitmap: &[u64; FP_BITMAP_U64S],
+        f22_weights: &[f32; 16],
+    ) -> Rc<Self> {
+        let (lemma_hc, lemma_u16_len) = java_hc_and_u16_len(tok);
+        let r_ig = String::from(r_ig_str);
+        let (r_ig_hc, r_ig_u16_len) = java_hc_and_u16_len(&r_ig);
+        let ig_start = (tok.len() + 1) as u16;
+        let ig_end = r_ig.len() as u16;
+        let mut igs_inline = [IgSpan::default(); 4];
+        igs_inline[0] = IgSpan {
+            start: ig_start,
+            end: ig_end,
+            hc: lemma_hc,
+            u16_len: lemma_u16_len,
+        };
+
+        let base_uni = compute_base_uni_score(
+            &r_ig,
+            tok.len(),
+            lemma_hc,
+            lemma_u16_len,
+            r_ig_hc,
+            r_ig_u16_len,
+            1,
+            &igs_inline,
+            &[],
+            weights,
+            fp_bitmap,
+            f22_weights,
+        );
+        let c10b_score = fast_lookup_parts(
+            weights,
+            fp_bitmap,
+            &["10b:", tok],
+            HC_10B_COLON,
+            lemma_hc,
+            lemma_u16_len,
+        );
+        let c10c_score = fast_lookup_parts(
+            weights,
+            fp_bitmap,
+            &["10c:", tok],
+            HC_10C_COLON,
+            lemma_hc,
+            lemma_u16_len,
+        );
 
         let f2_prefix_hc = append_hc(HC_2_COLON, r_ig_hc, r_ig_u16_len).map(append_dash);
         let f3_prefix_hc = append_hc(HC_3_COLON, r_ig_hc, r_ig_u16_len).map(append_dash);
         let f9_prefix_hc = append_hc(HC_9_COLON, lemma_hc, lemma_u16_len).map(append_dash);
-        let f17_prefix_hc =
-            append_hc(HC_17_COLON, last_group_hc, last_group_u16_len).map(append_dash);
-        let f15_part1_hc =
-            append_hc(HC_15_COLON, last_group_hc, last_group_u16_len).map(append_dash);
+        let f17_prefix_hc = append_hc(HC_17_COLON, lemma_hc, lemma_u16_len).map(append_dash);
+        let f15_part1_hc = append_hc(HC_15_COLON, lemma_hc, lemma_u16_len).map(append_dash);
 
-        let last_group_hash = hash64_str(&last_group);
-        let ig_joined_hash = hash64_str(ig_joined);
+        let last_group_hash = hash64_str(tok);
+        let ig_joined_hash = last_group_hash;
         let r_ig_hash = hash64_str(&r_ig);
-        let bi_state_hash = (r_ig_hash << 2)
-            | (if is_non_begin_verb { 2 } else { 0 })
-            | (if is_end_or_dot { 1 } else { 0 });
+        let bi_state_hash = (r_ig_hash << 2) | (if is_end_or_dot { 1 } else { 0 });
 
         Rc::new(Self {
-            lemma,
+            r_ig,
+            lemma_len: tok.len() as u16,
             lemma_hc,
             lemma_u16_len,
-            igs,
-            r_ig,
+            ig_count: 1,
+            igs_inline,
+            igs_extra: Vec::new(),
             r_ig_hc,
             r_ig_u16_len,
-            last_group,
-            last_group_hc,
-            last_group_u16_len,
+            last_group_hc: lemma_hc,
+            last_group_u16_len: lemma_u16_len,
             f2_prefix_hc,
             f3_prefix_hc,
             f9_prefix_hc,
             f17_prefix_hc,
             f15_part1_hc,
-            uni_non_init,
-            uni_init,
+            uni_non_init: base_uni,
+            uni_init: base_uni,
             c10b_score,
             c10c_score,
-            is_non_begin_verb,
+            is_non_begin_verb: false,
             is_end_or_dot,
             last_group_hash,
             ig_joined_hash,
@@ -386,45 +567,20 @@ impl CandTemplate {
         })
     }
 
-    fn from_special(
-        tok: &str,
-        r_ig_str: &str,
-        is_end_or_dot: bool,
-        weights: &MphfI16WeightTableView<'_>,
-    ) -> Rc<Self> {
-        let lemma = String::from(tok);
-        let igs_raw = alloc::vec![String::from(tok)];
-        let r_ig = String::from(r_ig_str);
-        let last_group = String::from(tok);
-
-        let base_uni = compute_base_uni_score(&lemma, &r_ig, &igs_raw, weights);
-        let c10b_score = weights.get_str_parts(&["10b:", &lemma]);
-        let c10c_score = weights.get_str_parts(&["10c:", &lemma]);
-
-        Self::build(
-            lemma,
-            igs_raw,
-            r_ig,
-            tok,
-            last_group,
-            base_uni,
-            base_uni,
-            c10b_score,
-            c10c_score,
-            false,
-            is_end_or_dot,
-        )
-    }
-
+    #[allow(clippy::too_many_arguments)]
     fn from_analysis(
         sa: &SingleAnalysis,
         graph: &LexiconGraph<'_>,
         fst: &MorphFstView<'_>,
         weights: &MphfI16WeightTableView<'_>,
+        fp_bitmap: &[u64; FP_BITMAP_U64S],
+        f22_weights: &[f32; 16],
         proper_weight: f32,
         lower_proper_weight: f32,
     ) -> Rc<Self> {
-        let lemma = sa.item.lemma(graph).into_owned();
+        let lemma_cow = sa.item.lemma(graph);
+        let lemma_ref = lemma_cow.as_ref();
+        let (lemma_hc, lemma_u16_len) = java_hc_and_u16_len(lemma_ref);
         let sec_pos = sa.item.secondary_pos(graph);
         let sp = if sec_pos == SecondaryPos::None {
             ""
@@ -433,34 +589,47 @@ impl CandTemplate {
         };
 
         let group_count = sa.group_count();
-        let mut igs_raw = Vec::with_capacity(group_count);
-        for g in 0..group_count {
-            let slice = sa.group_slice(g);
-            let mut s = String::with_capacity(slice.len() * 5 + sp.len());
-            if g == 0 && !sp.is_empty() {
-                s.push_str(sp);
-            }
-            for md in slice {
-                s.push_str(fst.morpheme_id_str(md.morpheme_id));
-            }
-            igs_raw.push(s);
-        }
-
-        let ig_joined = if group_count == 1 {
-            igs_raw[0].clone()
-        } else {
-            igs_raw.join("+")
-        };
-        let mut r_ig = String::with_capacity(lemma.len() + 1 + ig_joined.len());
-        r_ig.push_str(&lemma);
+        let mut r_ig = String::with_capacity(
+            lemma_ref.len() + 1 + sp.len() + sa.morphemes.len() * 5 + group_count,
+        );
+        r_ig.push_str(lemma_ref);
+        let lemma_len = lemma_ref.len();
         r_ig.push('+');
-        r_ig.push_str(&ig_joined);
+        let ig_joined_start = r_ig.len();
 
-        let last_group = if group_count > 0 {
-            igs_raw[group_count - 1].clone()
+        let mut igs_inline = [IgSpan::default(); 4];
+        let mut igs_extra = if group_count > 4 {
+            Vec::with_capacity(group_count - 4)
         } else {
-            String::new()
+            Vec::new()
         };
+
+        for g in 0..group_count {
+            if g > 0 {
+                r_ig.push('+');
+            }
+            let start = r_ig.len();
+            if g == 0 && !sp.is_empty() {
+                r_ig.push_str(sp);
+            }
+            for md in sa.group_slice(g) {
+                r_ig.push_str(fst.morpheme_id_str(md.morpheme_id));
+            }
+            let end = r_ig.len();
+            let (hc, u16_len) = java_hc_and_u16_len(&r_ig[start..end]);
+            let sp_item = IgSpan {
+                start: start as u16,
+                end: end as u16,
+                hc,
+                u16_len,
+            };
+            if let Some(slot) = igs_inline.get_mut(g) {
+                *slot = sp_item;
+            } else {
+                igs_extra.push(sp_item);
+            }
+        }
+        let (r_ig_hc, r_ig_u16_len) = java_hc_and_u16_len(&r_ig);
 
         let stem = sa.stem();
         let has_ending = sa.morphemes.iter().skip(1).any(|m| !m.surface.is_empty());
@@ -483,11 +652,42 @@ impl CandTemplate {
             (false, false)
         };
 
-        let base_uni = compute_base_uni_score(&lemma, &r_ig, &igs_raw, weights);
+        let base_uni = compute_base_uni_score(
+            &r_ig,
+            lemma_len,
+            lemma_hc,
+            lemma_u16_len,
+            r_ig_hc,
+            r_ig_u16_len,
+            group_count,
+            &igs_inline,
+            &igs_extra,
+            weights,
+            fp_bitmap,
+            f22_weights,
+        );
+        let lemma_in_rig = &r_ig[..lemma_len];
         let (uni_init, uni_non_init) = if first_upper_proper {
             (
-                base_uni + weights.get_str_parts(&["P:INIT_PROPER:", &lemma]),
-                base_uni + proper_weight + weights.get_str_parts(&["P:PROPER:", &lemma]),
+                base_uni
+                    + fast_lookup_parts(
+                        weights,
+                        fp_bitmap,
+                        &["P:INIT_PROPER:", lemma_in_rig],
+                        HC_P_INIT_PROPER,
+                        lemma_hc,
+                        lemma_u16_len,
+                    ),
+                base_uni
+                    + proper_weight
+                    + fast_lookup_parts(
+                        weights,
+                        fp_bitmap,
+                        &["P:PROPER:", lemma_in_rig],
+                        HC_P_PROPER,
+                        lemma_hc,
+                        lemma_u16_len,
+                    ),
             )
         } else if first_lower_proper {
             let u = base_uni + lower_proper_weight;
@@ -496,49 +696,139 @@ impl CandTemplate {
             (base_uni, base_uni)
         };
 
-        let c10b_score = weights.get_str_parts(&["10b:", &lemma]);
-        let c10c_score = weights.get_str_parts(&["10c:", &lemma]);
+        let c10b_score = fast_lookup_parts(
+            weights,
+            fp_bitmap,
+            &["10b:", lemma_in_rig],
+            HC_10B_COLON,
+            lemma_hc,
+            lemma_u16_len,
+        );
+        let c10c_score = fast_lookup_parts(
+            weights,
+            fp_bitmap,
+            &["10c:", lemma_in_rig],
+            HC_10C_COLON,
+            lemma_hc,
+            lemma_u16_len,
+        );
 
-        Self::build(
-            lemma,
-            igs_raw,
+        let ig_joined_hash = hash64_str(&r_ig[ig_joined_start..]);
+        let (last_group_str, last_group_hc, last_group_u16_len) = if group_count == 0 {
+            ("", 0, 0)
+        } else {
+            let lsp = if group_count <= 4 {
+                igs_inline[group_count - 1]
+            } else {
+                igs_extra[group_count - 5]
+            };
+            (
+                &r_ig[lsp.start as usize..lsp.end as usize],
+                lsp.hc,
+                lsp.u16_len,
+            )
+        };
+        let f2_prefix_hc = append_hc(HC_2_COLON, r_ig_hc, r_ig_u16_len).map(append_dash);
+        let f3_prefix_hc = append_hc(HC_3_COLON, r_ig_hc, r_ig_u16_len).map(append_dash);
+        let f9_prefix_hc = append_hc(HC_9_COLON, lemma_hc, lemma_u16_len).map(append_dash);
+        let f17_prefix_hc =
+            append_hc(HC_17_COLON, last_group_hc, last_group_u16_len).map(append_dash);
+        let f15_part1_hc =
+            append_hc(HC_15_COLON, last_group_hc, last_group_u16_len).map(append_dash);
+        let last_group_hash = hash64_str(last_group_str);
+        let r_ig_hash = hash64_str(&r_ig);
+        let bi_state_hash = (r_ig_hash << 2)
+            | (if is_verb { 2 } else { 0 })
+            | (if is_end_or_dot { 1 } else { 0 });
+
+        Rc::new(Self {
             r_ig,
-            &ig_joined,
-            last_group,
-            uni_init,
+            lemma_len: lemma_len as u16,
+            lemma_hc,
+            lemma_u16_len,
+            ig_count: group_count as u8,
+            igs_inline,
+            igs_extra,
+            r_ig_hc,
+            r_ig_u16_len,
+            last_group_hc,
+            last_group_u16_len,
+            f2_prefix_hc,
+            f3_prefix_hc,
+            f9_prefix_hc,
+            f17_prefix_hc,
+            f15_part1_hc,
             uni_non_init,
+            uni_init,
             c10b_score,
             c10c_score,
-            is_verb,
+            is_non_begin_verb: is_verb,
             is_end_or_dot,
-        )
+            last_group_hash,
+            ig_joined_hash,
+            r_ig_hash,
+            bi_state_hash,
+        })
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_base_uni_score(
-    lemma: &str,
     r_ig: &str,
-    igs: &[String],
+    lemma_len: usize,
+    lemma_hc: i32,
+    lemma_u16_len: u16,
+    r_ig_hc: i32,
+    r_ig_u16_len: u16,
+    ig_count: usize,
+    igs_inline: &[IgSpan; 4],
+    igs_extra: &[IgSpan],
     weights: &MphfI16WeightTableView<'_>,
+    fp_bitmap: &[u64; FP_BITMAP_U64S],
+    f22_weights: &[f32; 16],
 ) -> f32 {
-    let f22_owned;
-    let f22: &str = if igs.len() < F22_KEYS.len() {
-        F22_KEYS[igs.len()]
+    let f22_val = if ig_count < f22_weights.len() {
+        f22_weights[ig_count]
     } else {
-        f22_owned = alloc::format!("22:{}", igs.len());
-        &f22_owned
+        let f22_owned = alloc::format!("22:{ig_count}");
+        weights.get_str_parts(&[&f22_owned])
     };
 
-    let mut base = weights.get_str_parts(&["4:", r_ig])
-        + weights.get_str_parts(&["10:", lemma])
-        + weights.get_str_parts(&[f22]);
+    let lemma = &r_ig[..lemma_len];
+    let mut base = fast_lookup_parts(
+        weights,
+        fp_bitmap,
+        &["4:", r_ig],
+        HC_4_COLON,
+        r_ig_hc,
+        r_ig_u16_len,
+    ) + fast_lookup_parts(
+        weights,
+        fp_bitmap,
+        &["10:", lemma],
+        HC_10_COLON,
+        lemma_hc,
+        lemma_u16_len,
+    ) + f22_val;
 
-    for (k, ig) in igs.iter().enumerate() {
+    for k in 0..ig_count {
+        let sp = igs_inline
+            .get(k)
+            .copied()
+            .unwrap_or_else(|| igs_extra[k - 4]);
+        let ig_txt = &r_ig[sp.start as usize..sp.end as usize];
         if k < F20_PREFIXES.len() {
-            base += weights.get_str_parts(&[F20_PREFIXES[k], ig]);
+            base += fast_lookup_parts(
+                weights,
+                fp_bitmap,
+                &[F20_PREFIXES[k], ig_txt],
+                HC_20_PREFIXES[k],
+                sp.hc,
+                sp.u16_len,
+            );
         } else {
             let p20 = alloc::format!("20:{k}-");
-            base += weights.get_str_parts(&[&p20, ig]);
+            base += weights.get_str_parts(&[&p20, ig_txt]);
         }
     }
     base
@@ -549,6 +839,7 @@ fn compute_base_uni_score(
 pub struct FastPerceptronDisambiguator<'a> {
     pub weights: MphfI16WeightTableView<'a>,
     fp_bitmap: Rc<[u64; FP_BITMAP_U64S]>,
+    f22_weights: [f32; 16],
     proper_weight: f32,
     lower_proper_weight: f32,
     ends_verb_weight: f32,
@@ -570,21 +861,26 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             let b = (fp & FP_BITMAP_MASK) as usize;
             bm[b >> 6] |= 1u64 << (b & 63);
         }
+        let mut f22_weights = [0.0f32; 16];
+        for (i, &k) in F22_KEYS.iter().enumerate() {
+            f22_weights[i] = weights.get_str_parts(&[k]);
+        }
 
         let proper_weight = weights.get_str_parts(&["P:PROPER"]);
         let lower_proper_weight = weights.get_str_parts(&["P:LOWER_PROPER"]);
         let ends_verb_weight = weights.get_str_parts(&["P:ENDSVERB"]);
         let begin_ctx = CandRef::new(
-            CandTemplate::from_special("<s>", "<s>+<s>", false, &weights),
+            CandTemplate::from_special("<s>", "<s>+<s>", false, &weights, &bm, &f22_weights),
             false,
         );
         let end_ctx = CandRef::new(
-            CandTemplate::from_special("</s>", "</s>+</s>", true, &weights),
+            CandTemplate::from_special("</s>", "</s>+</s>", true, &weights, &bm, &f22_weights),
             false,
         );
         Self {
             weights,
             fp_bitmap: Rc::from(bm),
+            f22_weights,
             proper_weight,
             lower_proper_weight,
             ends_verb_weight,
@@ -694,6 +990,8 @@ impl<'a> FastPerceptronDisambiguator<'a> {
                 &morph.graph,
                 &morph.fst,
                 &self.weights,
+                &self.fp_bitmap,
+                &self.f22_weights,
                 self.proper_weight,
                 self.lower_proper_weight,
             );
@@ -702,11 +1000,59 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             return CandRef::new(created, is_sentence_initial);
         }
 
+        if let Some((rkey, rh)) = RuntimeCandKey::from_analysis(sa) {
+            let slot = mix_slot::<RUNTIME_CAND_BITS>(rh);
+            if let Some((ref k1, ref tpl1)) = scratch.runtime_cand_l1[slot] {
+                if *k1 == rkey {
+                    return CandRef::new(Rc::clone(tpl1), is_sentence_initial);
+                }
+            }
+            let slot2 = (slot + 1) & RUNTIME_CAND_MASK;
+            if let Some((ref k2, ref tpl2)) = scratch.runtime_cand_l1[slot2] {
+                if *k2 == rkey {
+                    return CandRef::new(Rc::clone(tpl2), is_sentence_initial);
+                }
+            }
+            let created = CandTemplate::from_analysis(
+                sa,
+                &morph.graph,
+                &morph.fst,
+                &self.weights,
+                &self.fp_bitmap,
+                &self.f22_weights,
+                self.proper_weight,
+                self.lower_proper_weight,
+            );
+            scratch.runtime_cand_l1[slot2] = scratch.runtime_cand_l1[slot].take();
+            scratch.runtime_cand_l1[slot] = Some((rkey, Rc::clone(&created)));
+            return CandRef::new(created, is_sentence_initial);
+        }
+
+        if sa.is_unknown() && sa.stem() != "." && !sa.stem().starts_with('<') {
+            if let Some(ref tpl) = scratch.unk_non_dot_tpl {
+                return CandRef::new(Rc::clone(tpl), is_sentence_initial);
+            }
+            let created = CandTemplate::from_analysis(
+                sa,
+                &morph.graph,
+                &morph.fst,
+                &self.weights,
+                &self.fp_bitmap,
+                &self.f22_weights,
+                self.proper_weight,
+                self.lower_proper_weight,
+            );
+            scratch.unk_non_dot_tpl = Some(Rc::clone(&created));
+            return CandRef::new(created, is_sentence_initial);
+        }
+
         let created = CandTemplate::from_analysis(
             sa,
             &morph.graph,
             &morph.fst,
             &self.weights,
+            &self.fp_bitmap,
+            &self.f22_weights,
             self.proper_weight,
             self.lower_proper_weight,
         );
@@ -722,6 +1068,14 @@ impl<'a> FastPerceptronDisambiguator<'a> {
     ) {
         scratch.cur_cands_buf.clear();
         if wa.analyses.is_empty() {
+            if wa.input != "." && !wa.input.starts_with('<') {
+                if let Some(ref tpl) = scratch.unk_non_dot_tpl {
+                    scratch
+                        .cur_cands_buf
+                        .push(CandRef::new(Rc::clone(tpl), is_sentence_initial));
+                    return;
+                }
+            }
             let unk = SingleAnalysis::unknown(&wa.input);
             let c = self.get_or_build_cand(morph, &unk, is_sentence_initial, scratch);
             scratch.cur_cands_buf.push(c);
@@ -1120,27 +1474,32 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ w3.ig_joined_hash;
         let slot = mix_slot::<CACHE_BITS>(key);
-        if key != u64::MAX && scratch.f17_keys[slot] == key {
-            return scratch.f17_vals[slot];
-        }
-        let slot2 = (slot + 1) & CACHE_MASK;
-        if key != u64::MAX && scratch.f17_keys[slot2] == key {
-            return scratch.f17_vals[slot2];
+        if key != u64::MAX {
+            let s1 = scratch.f17_cache[slot];
+            if s1.key == key {
+                return s1.val;
+            }
+            let slot2 = (slot + 1) & CACHE_MASK;
+            let s2 = scratch.f17_cache[slot2];
+            if s2.key == key {
+                return s2.val;
+            }
         }
         let mut s17 = 0.0f32;
-        for ig in &w3.igs {
+        let w2_lg = w2.last_group_str();
+        for idx in 0..w3.ig_len() {
+            let (ig_sp, ig_txt) = w3.ig_at(idx);
             s17 += self.fast_get_2(
-                &["17:", &w2.last_group, "-", &ig.text],
+                &["17:", w2_lg, "-", ig_txt],
                 w2.f17_prefix_hc,
-                ig.hc,
-                ig.u16_len,
+                ig_sp.hc,
+                ig_sp.u16_len,
             );
         }
         if key != u64::MAX {
-            scratch.f17_keys[slot2] = scratch.f17_keys[slot];
-            scratch.f17_vals[slot2] = scratch.f17_vals[slot];
-            scratch.f17_keys[slot] = key;
-            scratch.f17_vals[slot] = s17;
+            let slot2 = (slot + 1) & CACHE_MASK;
+            scratch.f17_cache[slot2] = scratch.f17_cache[slot];
+            scratch.f17_cache[slot] = TransSlot { key, val: s17 };
         }
         s17
     }
@@ -1157,12 +1516,16 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ w3.bi_state_hash;
         let slot = mix_slot::<CACHE_BITS>(key);
-        if key != u64::MAX && scratch.bi_keys[slot] == key {
-            return scratch.bi_vals[slot];
-        }
-        let slot2 = (slot + 1) & CACHE_MASK;
-        if key != u64::MAX && scratch.bi_keys[slot2] == key {
-            return scratch.bi_vals[slot2];
+        if key != u64::MAX {
+            let s1 = scratch.bi_cache[slot];
+            if s1.key == key {
+                return s1.val;
+            }
+            let slot2 = (slot + 1) & CACHE_MASK;
+            let s2 = scratch.bi_cache[slot2];
+            if s2.key == key {
+                return s2.val;
+            }
         }
         let s3 = self.fast_get_2(
             &["3:", &w2.r_ig, "-", &w3.r_ig],
@@ -1171,7 +1534,7 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             w3.r_ig_u16_len,
         );
         let s9 = self.fast_get_2(
-            &["9:", &w2.lemma, "-", &w3.lemma],
+            &["9:", w2.lemma_str(), "-", w3.lemma_str()],
             w2.f9_prefix_hc,
             w3.lemma_hc,
             w3.lemma_u16_len,
@@ -1181,10 +1544,9 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             score += self.ends_verb_weight;
         }
         if key != u64::MAX {
-            scratch.bi_keys[slot2] = scratch.bi_keys[slot];
-            scratch.bi_vals[slot2] = scratch.bi_vals[slot];
-            scratch.bi_keys[slot] = key;
-            scratch.bi_vals[slot] = score;
+            let slot2 = (slot + 1) & CACHE_MASK;
+            scratch.bi_cache[slot2] = scratch.bi_cache[slot];
+            scratch.bi_cache[slot] = TransSlot { key, val: score };
         }
         score
     }
@@ -1201,12 +1563,16 @@ impl<'a> FastPerceptronDisambiguator<'a> {
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ w3.r_ig_hash;
         let slot = mix_slot::<CACHE_BITS>(key);
-        if key != u64::MAX && scratch.f2_keys[slot] == key {
-            return scratch.f2_vals[slot];
-        }
-        let slot2 = (slot + 1) & CACHE_MASK;
-        if key != u64::MAX && scratch.f2_keys[slot2] == key {
-            return scratch.f2_vals[slot2];
+        if key != u64::MAX {
+            let s1 = scratch.f2_cache[slot];
+            if s1.key == key {
+                return s1.val;
+            }
+            let slot2 = (slot + 1) & CACHE_MASK;
+            let s2 = scratch.f2_cache[slot2];
+            if s2.key == key {
+                return s2.val;
+            }
         }
         let s2 = self.fast_get_2(
             &["2:", &w1.r_ig, "-", &w3.r_ig],
@@ -1216,10 +1582,9 @@ impl<'a> FastPerceptronDisambiguator<'a> {
         );
         let score = s2 + w1.c10c_score;
         if key != u64::MAX {
-            scratch.f2_keys[slot2] = scratch.f2_keys[slot];
-            scratch.f2_vals[slot2] = scratch.f2_vals[slot];
-            scratch.f2_keys[slot] = key;
-            scratch.f2_vals[slot] = score;
+            let slot2 = (slot + 1) & CACHE_MASK;
+            scratch.f2_cache[slot2] = scratch.f2_cache[slot];
+            scratch.f2_cache[slot] = TransSlot { key, val: score };
         }
         score
     }
@@ -1240,12 +1605,16 @@ impl<'a> FastPerceptronDisambiguator<'a> {
                 .rotate_left(13)
             ^ w3.ig_joined_hash;
         let slot = mix_slot::<CACHE_BITS>(key);
-        if key != u64::MAX && scratch.f15_keys[slot] == key {
-            return scratch.f15_vals[slot];
-        }
-        let slot2 = (slot + 1) & CACHE_MASK;
-        if key != u64::MAX && scratch.f15_keys[slot2] == key {
-            return scratch.f15_vals[slot2];
+        if key != u64::MAX {
+            let s1 = scratch.f15_cache[slot];
+            if s1.key == key {
+                return s1.val;
+            }
+            let slot2 = (slot + 1) & CACHE_MASK;
+            let s2 = scratch.f15_cache[slot2];
+            if s2.key == key {
+                return s2.val;
+            }
         }
 
         let prefix12_hc = w1.f15_part1_hc.and_then(|p1| {
@@ -1253,19 +1622,21 @@ impl<'a> FastPerceptronDisambiguator<'a> {
         });
 
         let mut score = 0.0f32;
-        for ig in &w3.igs {
+        let w1_lg = w1.last_group_str();
+        let w2_lg = w2.last_group_str();
+        for idx in 0..w3.ig_len() {
+            let (ig_sp, ig_txt) = w3.ig_at(idx);
             score += self.fast_get_2(
-                &["15:", &w1.last_group, "-", &w2.last_group, "-", &ig.text],
+                &["15:", w1_lg, "-", w2_lg, "-", ig_txt],
                 prefix12_hc,
-                ig.hc,
-                ig.u16_len,
+                ig_sp.hc,
+                ig_sp.u16_len,
             );
         }
         if key != u64::MAX {
-            scratch.f15_keys[slot2] = scratch.f15_keys[slot];
-            scratch.f15_vals[slot2] = scratch.f15_vals[slot];
-            scratch.f15_keys[slot] = key;
-            scratch.f15_vals[slot] = score;
+            let slot2 = (slot + 1) & CACHE_MASK;
+            scratch.f15_cache[slot2] = scratch.f15_cache[slot];
+            scratch.f15_cache[slot] = TransSlot { key, val: score };
         }
         score
     }

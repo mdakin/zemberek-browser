@@ -2,22 +2,102 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use zemberek_core::{PhoneticAttribute, PrimaryPos, RootAttribute, TurkishAlphabet};
 use zemberek_pack::morph_fst::MorphFstView;
-use crate::analysis::{to_lower_en, AnalysisItem, MorphemeData, SingleAnalysis};
+use zemberek_tok::TokenSpan;
+use crate::analysis::{to_lower_en, AnalysisItem, GroupBounds, MorphemeData, SharedAnalyses, SingleAnalysis};
 use crate::condition_vm::{eval_condition_rpn, has_excessive_cycle, PathNode, RootCondCtx};
 use crate::dynamic::DynamicStemTrie;
 use crate::lexicon::LexiconGraph;
-use crate::stem_matcher::{StemMatch, StemSource};
+use crate::stem_matcher::{ExactStemMatch, StemMatch, StemSource};
+
+pub(crate) const WORD_CACHE_SETS: usize = 1024; // 2,048 slots (2-way associative, <= 128 KiB)
+pub(crate) const WORD_CACHE_MASK: usize = WORD_CACHE_SETS - 1;
+pub(crate) const WORD_CACHE_MAX_KEY_LEN: usize = 31;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WordCacheSlot {
+    pub hash: u64,
+    pub key_len: u8,
+    pub key_inline: [u8; WORD_CACHE_MAX_KEY_LEN],
+    pub norm_differs: bool,
+    pub normalized: String,
+    pub analyses: Option<SharedAnalyses>,
+}
 
 /// Reusable scratch buffers so `RuleBasedAnalyzer` performs zero arena/queue heap allocations per token.
 #[derive(Clone, Debug, Default)]
 pub struct AnalyzerScratch {
     pub stem_matches: Vec<StemMatch>,
     pub raw_circ_matches: Vec<StemMatch>,
+    pub(crate) exact_stems: Vec<ExactStemMatch>,
+    pub(crate) tok_spans: Vec<TokenSpan>,
     pub root_ctxs: Vec<RootCondCtx>,
     pub arena: Vec<PathNode>,
     pub cur_level: Vec<(u16, u16)>,  // (arena_node_idx, stem_candidate_idx)
     pub next_level: Vec<(u16, u16)>,
     pub finished: Vec<(u16, u16)>,
+    pub(crate) surf_fst_id: usize,
+    pub(crate) surf_first_byte: Vec<u8>,
+    pub(crate) surf_ascii_first_byte: Vec<u8>,
+    pub(crate) empty_analyses: Option<SharedAnalyses>,
+    pub(crate) word_cache_fst_id: usize,
+    pub(crate) word_cache: Vec<WordCacheSlot>,
+}
+
+impl AnalyzerScratch {
+    #[inline]
+    pub(crate) fn shared_empty(&mut self) -> SharedAnalyses {
+        if let Some(ref e) = self.empty_analyses {
+            e.clone()
+        } else {
+            let e = SharedAnalyses::default();
+            self.empty_analyses = Some(e.clone());
+            e
+        }
+    }
+
+    #[inline]
+    pub(crate) fn ensure_surf_tables(&mut self, fst: &MorphFstView<'_>) {
+        let id = fst.surf_off_lens.as_ptr() as usize;
+        if self.surf_fst_id == id && self.surf_first_byte.len() == 512 {
+            return;
+        }
+        self.surf_first_byte.clear();
+        self.surf_first_byte.resize(512, 0);
+        self.surf_ascii_first_byte.clear();
+        self.surf_ascii_first_byte.resize(512, 0);
+        let limit = (fst.header.surf_count as usize).min(512);
+        for sid in 1..limit {
+            let s = fst.surface_str(sid as u16);
+            if let Some(&b0) = s.as_bytes().first() {
+                self.surf_first_byte[sid] = b0;
+                if let Some(ch) = s.chars().next() {
+                    self.surf_ascii_first_byte[sid] = fold_ascii_eq_byte(ch);
+                }
+            }
+        }
+        self.surf_fst_id = id;
+    }
+}
+
+#[inline]
+fn fold_ascii_eq_byte(c: char) -> u8 {
+    match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' => c as u8,
+        'ç' => b'c',
+        'Ç' => b'C',
+        'ğ' => b'g',
+        'Ğ' => b'G',
+        'ı' => b'i',
+        'İ' => b'I',
+        'ö' => b'o',
+        'Ö' => b'O',
+        'ş' => b's',
+        'Ş' => b'S',
+        'ü' => b'u',
+        'Ü' => b'U',
+        _ if (c as u32) < 0x80 && c != '\0' => c as u8,
+        _ => 0xFF,
+    }
 }
 
 /// Temporary stem candidate used by `UnidentifiedTokenAnalyzer` without mutating any trie.
@@ -64,30 +144,43 @@ impl<'a> RuleBasedAnalyzer<'a> {
         temp_stems: &[TempStemCandidate],
         scratch: &mut AnalyzerScratch,
     ) -> Vec<SingleAnalysis> {
-        self.graph
-            .find_prefix_matches(search_input, self.ascii_tolerant, dynamic, &mut scratch.stem_matches);
-
         let check_circumflex = has_circumflex && !self.ascii_tolerant;
-        if check_circumflex {
-            self.graph
-                .find_prefix_matches(input, false, dynamic, &mut scratch.raw_circ_matches);
-            if !scratch.raw_circ_matches.is_empty() {
-                for rm in &mut scratch.raw_circ_matches {
-                    rm.consumed_input_bytes = search_input
-                        .char_indices()
-                        .nth(rm.consumed_chars)
-                        .map_or(search_input.len(), |(b, _)| b);
-                }
-                scratch.stem_matches.append(&mut scratch.raw_circ_matches);
-            }
-        }
+        let use_compact_exact =
+            !self.ascii_tolerant && !check_circumflex && dynamic.is_none_or(|d| d.stems().is_empty());
 
-        let static_cand_count = scratch.stem_matches.len();
+        let static_cand_count = if use_compact_exact {
+            self.graph
+                .find_exact_static_compact(search_input, &mut scratch.exact_stems);
+            scratch.exact_stems.len()
+        } else {
+            self.graph.find_prefix_matches(
+                search_input,
+                self.ascii_tolerant,
+                dynamic,
+                &mut scratch.stem_matches,
+            );
+            if check_circumflex {
+                self.graph
+                    .find_prefix_matches(input, false, dynamic, &mut scratch.raw_circ_matches);
+                if !scratch.raw_circ_matches.is_empty() {
+                    for rm in &mut scratch.raw_circ_matches {
+                        rm.consumed_input_bytes = search_input
+                            .char_indices()
+                            .nth(rm.consumed_chars)
+                            .map_or(search_input.len(), |(b, _)| b);
+                    }
+                    scratch.stem_matches.append(&mut scratch.raw_circ_matches);
+                }
+            }
+            scratch.stem_matches.len()
+        };
+
         let total_cand_count = static_cand_count + temp_stems.len();
         if total_cand_count == 0 {
             return Vec::new();
         }
 
+        scratch.ensure_surf_tables(&self.fst);
         scratch.root_ctxs.clear();
         scratch.arena.clear();
         scratch.cur_level.clear();
@@ -95,27 +188,58 @@ impl<'a> RuleBasedAnalyzer<'a> {
         scratch.finished.clear();
 
         // Build RootCondCtx for each candidate and seed initial SearchPath nodes
-        for (c_idx, sm) in scratch.stem_matches.iter().enumerate() {
-            let ctx = self.build_stem_root_ctx(sm, dynamic);
-            scratch.root_ctxs.push(ctx);
-            let mat_state = sm.target.mat_entry_state();
-            let abs_state = self.graph.bridge.mat_state(mat_state).abstract_state_id;
-            let flags = if self.fst.abstract_states[abs_state as usize].is_derivative() {
-                PathNode::FLAG_CONTAINS_DERIVATION
-            } else {
-                0
-            };
-            let node_idx = scratch.arena.len() as u16;
-            scratch.arena.push(PathNode {
-                parent: PathNode::NONE,
-                mat_state,
-                abs_state,
-                surf_id: 0,
-                tail_byte_idx: sm.consumed_input_bytes as u16,
-                length: 1,
-                flags,
-            });
-            scratch.cur_level.push((node_idx, c_idx as u16));
+        if use_compact_exact {
+            for (c_idx, es) in scratch.exact_stems.iter().enumerate() {
+                let raw = self.graph.lexicon.item(es.target.item_id() as usize);
+                scratch.root_ctxs.push(RootCondCtx {
+                    root_attrs: raw.root_attrs,
+                    primary_pos: raw.primary_pos,
+                    secondary_pos: raw.secondary_pos,
+                    special_root_id: raw.special_root_id,
+                    root_surface_id: es.target.root_surface_id(),
+                });
+                let mat_state = es.target.mat_entry_state();
+                let abs_state = self.graph.bridge.mat_state(mat_state).abstract_state_id;
+                let flags = if self.fst.abstract_states[abs_state as usize].is_derivative() {
+                    PathNode::FLAG_CONTAINS_DERIVATION
+                } else {
+                    0
+                };
+                let node_idx = scratch.arena.len() as u16;
+                scratch.arena.push(PathNode {
+                    parent: PathNode::NONE,
+                    mat_state,
+                    abs_state,
+                    surf_id: 0,
+                    tail_byte_idx: es.consumed_bytes,
+                    length: 1,
+                    flags,
+                });
+                scratch.cur_level.push((node_idx, c_idx as u16));
+            }
+        } else {
+            for (c_idx, sm) in scratch.stem_matches.iter().enumerate() {
+                let ctx = self.build_stem_root_ctx(sm, dynamic);
+                scratch.root_ctxs.push(ctx);
+                let mat_state = sm.target.mat_entry_state();
+                let abs_state = self.graph.bridge.mat_state(mat_state).abstract_state_id;
+                let flags = if self.fst.abstract_states[abs_state as usize].is_derivative() {
+                    PathNode::FLAG_CONTAINS_DERIVATION
+                } else {
+                    0
+                };
+                let node_idx = scratch.arena.len() as u16;
+                scratch.arena.push(PathNode {
+                    parent: PathNode::NONE,
+                    mat_state,
+                    abs_state,
+                    surf_id: 0,
+                    tail_byte_idx: sm.consumed_input_bytes as u16,
+                    length: 1,
+                    flags,
+                });
+                scratch.cur_level.push((node_idx, c_idx as u16));
+            }
         }
 
         for (t_idx, ts) in temp_stems.iter().enumerate() {
@@ -190,6 +314,16 @@ impl<'a> RuleBasedAnalyzer<'a> {
                 }
 
                 let tail = &search_input[tail_byte..];
+                let tail_b0 = tail.as_bytes()[0];
+                let tail_ascii_b0 = if self.ascii_tolerant {
+                    if tail_b0 < 0x80 {
+                        tail_b0
+                    } else {
+                        tail.chars().next().map_or(0xFF, fold_ascii_eq_byte)
+                    }
+                } else {
+                    0
+                };
 
                 for &arc in self.fst.outgoing_arcs(path.mat_state) {
                     if !self.allow_informal && arc.is_informal() {
@@ -210,19 +344,36 @@ impl<'a> RuleBasedAnalyzer<'a> {
                         continue;
                     }
 
-                    let surf = self.fst.surface_str(arc.surf_id());
-                    let consumed = if surf.is_empty() {
-                        0usize
-                    } else if !self.ascii_tolerant {
-                        if tail.as_bytes()[0] != surf.as_bytes()[0] || !tail.starts_with(surf) {
-                            continue;
+                    let sid = (arc.surf_id() & 0x01FF) as usize;
+                    let consumed = if !self.ascii_tolerant {
+                        let fb = scratch.surf_first_byte[sid];
+                        if fb == 0 {
+                            0usize
+                        } else {
+                            if fb != tail_b0 {
+                                continue;
+                            }
+                            let surf = self.fst.surface_str(arc.surf_id());
+                            if surf.len() > 1 && !tail.starts_with(surf) {
+                                continue;
+                            }
+                            surf.len()
                         }
-                        surf.len()
                     } else {
-                        let Some(c_bytes) = match_prefix_ignore_diacritics_bytes(tail, surf) else {
-                            continue;
-                        };
-                        c_bytes
+                        let afb = scratch.surf_ascii_first_byte[sid];
+                        if afb == 0 {
+                            0usize
+                        } else {
+                            if afb != 0xFF && tail_ascii_b0 != 0xFF && afb != tail_ascii_b0 {
+                                continue;
+                            }
+                            let surf = self.fst.surface_str(arc.surf_id());
+                            let Some(c_bytes) = match_prefix_ignore_diacritics_bytes(tail, surf)
+                            else {
+                                continue;
+                            };
+                            c_bytes
+                        }
                     };
 
                     if !eval_condition_rpn(
@@ -255,22 +406,30 @@ impl<'a> RuleBasedAnalyzer<'a> {
         for &(end_node_idx, cand_idx) in &scratch.finished {
             let c_idx = cand_idx as usize;
             let (raw_item, stem_surf) = if c_idx < static_cand_count {
-                let sm = &scratch.stem_matches[c_idx];
-                let item = match sm.source {
-                    StemSource::Static => AnalysisItem::Static(sm.target.item_id()),
-                    StemSource::Dynamic => {
-                        let d = dynamic.unwrap().get_item(sm.target.item_id()).unwrap();
-                        AnalysisItem::Runtime {
-                            lemma: d.lemma.clone(),
-                            root: d.root.clone(),
-                            primary_pos: d.primary_pos,
-                            secondary_pos: d.secondary_pos,
-                            root_attrs: d.root_attrs,
-                            homonym_index: 0,
+                if use_compact_exact {
+                    let es = scratch.exact_stems[c_idx];
+                    (
+                        AnalysisItem::Static(es.target.item_id()),
+                        &search_input[..es.consumed_bytes as usize],
+                    )
+                } else {
+                    let sm = &scratch.stem_matches[c_idx];
+                    let item = match sm.source {
+                        StemSource::Static => AnalysisItem::Static(sm.target.item_id()),
+                        StemSource::Dynamic => {
+                            let d = dynamic.unwrap().get_item(sm.target.item_id()).unwrap();
+                            AnalysisItem::Runtime {
+                                lemma: d.lemma.clone(),
+                                root: d.root.clone(),
+                                primary_pos: d.primary_pos,
+                                secondary_pos: d.secondary_pos,
+                                root_attrs: d.root_attrs,
+                                homonym_index: 0,
+                            }
                         }
-                    }
-                };
-                (item, sm.canonical_surface.as_str())
+                    };
+                    (item, sm.canonical_surface.as_str())
+                }
             } else {
                 let ts = &temp_stems[c_idx - static_cand_count];
                 (ts.item.clone(), ts.stem_surface.as_str())
@@ -391,8 +550,7 @@ impl<'a> RuleBasedAnalyzer<'a> {
         let nom_id = self.fst.header.nom_morpheme_id;
         let pnon_id = self.fst.header.pnon_morpheme_id;
         let mut morphemes = Vec::with_capacity(len);
-        let mut group_boundaries = Vec::with_capacity(4);
-        group_boundaries.push(0u8);
+        let mut group_boundaries = GroupBounds::single_zero();
 
         for (step, &node_idx) in chain[..len.min(chain.len())].iter().enumerate() {
             let node = arena[node_idx];

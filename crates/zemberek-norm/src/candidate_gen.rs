@@ -340,7 +340,18 @@ impl<'a> SpanCandidateGenerator<'a> {
                 if upper_amb_i || !explicit_diac {
                     pure_ascii_words += 1;
                 }
-                if !reg || self.is_pure_ascii_vulgar(&t.lower, dynamic, scratch) {
+                let known_cased_proper = !upper_amb_i
+                    && matches!(
+                        t.shape,
+                        CasingShape::Title | CasingShape::Upper | CasingShape::Mixed
+                    )
+                    && {
+                        let ms = self.morph.summarize_morph(&t.lower, dynamic, scratch);
+                        ms.coarse_tag != 0 && ms.is_proper_or_abbr
+                    };
+                if (!reg && !known_cased_proper)
+                    || self.is_pure_ascii_vulgar(&t.lower, dynamic, scratch)
+                {
                     oov_ascii_words += 1;
                 }
             }
@@ -610,9 +621,9 @@ impl<'a> SpanCandidateGenerator<'a> {
                 && u16_len(&tok.lower) >= 2
                 && !tok.contains_digit()
             {
-                for item in self.morph.morph_realizations(&tok.lower, dynamic, scratch) {
-                    let surf = match item.fixed_proper_surface {
-                        Some(fp) => fp,
+                for item in self.morph.morph_realizations(&tok.lower, dynamic, scratch).iter() {
+                    let surf = match &item.fixed_proper_surface {
+                        Some(fp) => fp.clone(),
                         None => self.knowledge.truecase(
                             &item.norm_lower,
                             tok.shape,
@@ -627,7 +638,7 @@ impl<'a> SpanCandidateGenerator<'a> {
                     };
                     slot.add_rule(
                         surf,
-                        item.norm_lower,
+                        item.norm_lower.clone(),
                         item.source_mask,
                         item.suffix_precision,
                         item.edit_cost,
@@ -697,7 +708,6 @@ impl<'a> SpanCandidateGenerator<'a> {
                     scratch,
                 );
             }
-            self.prune_vulgar_drafts(&mut slot, &tok.lower, dynamic, scratch);
             add_ambiguity_preserving_splits(
                 &mut slot,
                 tok,

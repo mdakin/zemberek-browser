@@ -13,7 +13,10 @@ pub mod morphology;
 pub mod stem_matcher;
 pub mod unidentified;
 
-pub use analysis::{AnalysisItem, CaseType, MorphemeData, SingleAnalysis, WordAnalysis, WordAnalysisSurfaceFormatter};
+pub use analysis::{
+    AnalysisItem, CaseType, GroupBounds, MorphemeData, SharedAnalyses, SingleAnalysis,
+    WordAnalysis, WordAnalysisSurfaceFormatter,
+};
 pub use analyzer::{AnalyzerScratch, RuleBasedAnalyzer};
 pub use dynamic::{DynamicDictItem, DynamicStemTrie};
 pub use generator::{GenerationResult, InformalAnalysisConverter, WordGenerator};

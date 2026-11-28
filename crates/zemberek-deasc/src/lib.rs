@@ -12,11 +12,12 @@ pub mod priors;
 pub mod scorer;
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::ops::Deref;
 use zemberek_core::{PrimaryPos, SecondaryPos};
 use zemberek_morph::{AnalyzerScratch, DynamicStemTrie, LexiconGraph};
 use zemberek_pack::deasc::{ConfusionSetView, DeascModelView};
@@ -49,18 +50,131 @@ pub enum CircumflexMode {
 }
 
 pub const DEFAULT_BEAM_WIDTH: usize = 4;
-const MAX_PLAIN_TOKEN_CACHE: usize = 1024;
+const PLAIN_CACHE_SETS: usize = 1024; // 2,048 2-way slots with inline [u8; 24] keys
+const PLAIN_CACHE_MASK: usize = PLAIN_CACHE_SETS - 1;
+const PLAIN_KEY_MAX_LEN: usize = 24;
+
+#[derive(Clone)]
+enum CandSlice {
+    Shared(Rc<[Candidate]>),
+    Owned(Vec<Candidate>),
+}
+
+impl Deref for CandSlice {
+    type Target = [Candidate];
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Shared(rc) => rc,
+            Self::Owned(v) => v,
+        }
+    }
+}
+
+#[derive(Clone)]
+enum PriorSlice {
+    Shared(Rc<[f32]>),
+    Owned(Vec<f32>),
+}
+
+impl Deref for PriorSlice {
+    type Target = [f32];
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Shared(rc) => rc,
+            Self::Owned(v) => v,
+        }
+    }
+}
 
 #[derive(Clone)]
 struct CachedPlainToken {
-    base_morph: Vec<Candidate>,
-    resolved_candidates: Option<Vec<Candidate>>,
-    empirical_log_priors: Vec<f32>,
+    base_morph: Rc<[Candidate]>,
+    resolved_candidates: Option<Rc<[Candidate]>>,
+    empirical_log_priors: Rc<[f32]>,
+}
+
+#[derive(Clone, Default)]
+struct PlainCacheSlot {
+    hash: u64,
+    key_len: u8,
+    key_inline: [u8; PLAIN_KEY_MAX_LEN],
+    val: Option<CachedPlainToken>,
+}
+
+#[derive(Default)]
+struct PlainTokenCache {
+    slots: Vec<PlainCacheSlot>,
+}
+
+impl PlainTokenCache {
+    #[inline]
+    fn clear(&mut self) {
+        for s in &mut self.slots {
+            s.hash = 0;
+            s.val = None;
+        }
+    }
+
+    #[inline]
+    fn hash_key(k: &str) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in k.as_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= h >> 32;
+        if h == 0 { 1 } else { h }
+    }
+
+    #[inline]
+    fn get(&mut self, key: &str, hash: u64) -> Option<CachedPlainToken> {
+        if self.slots.len() != PLAIN_CACHE_SETS * 2 {
+            return None;
+        }
+        let kb = key.as_bytes();
+        let base = ((hash as usize) & PLAIN_CACHE_MASK) * 2;
+        for way in 0..2 {
+            let idx = base + way;
+            let s = &self.slots[idx];
+            if s.hash == hash && (s.key_len as usize) == kb.len() && &s.key_inline[..kb.len()] == kb
+            {
+                if let Some(ref v) = s.val {
+                    let cloned = v.clone();
+                    if way == 1 {
+                        self.slots.swap(base, base + 1);
+                    }
+                    return Some(cloned);
+                }
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn insert(&mut self, key: &str, hash: u64, val: CachedPlainToken) {
+        let kb = key.as_bytes();
+        if kb.len() > PLAIN_KEY_MAX_LEN {
+            return;
+        }
+        if self.slots.len() != PLAIN_CACHE_SETS * 2 {
+            self.slots
+                .resize_with(PLAIN_CACHE_SETS * 2, PlainCacheSlot::default);
+        }
+        let base = ((hash as usize) & PLAIN_CACHE_MASK) * 2;
+        self.slots.swap(base, base + 1);
+        let slot = &mut self.slots[base];
+        slot.hash = hash;
+        slot.key_len = kb.len() as u8;
+        slot.key_inline[..kb.len()].copy_from_slice(kb);
+        slot.val = Some(val);
+    }
 }
 
 struct TokenLattice {
-    candidates: Vec<Candidate>,
-    empirical_log_priors: Vec<f32>,
+    candidates: CandSlice,
+    empirical_log_priors: PriorSlice,
     char_relative_scores: Vec<f32>,
     unary_scores: Vec<f32>,
 }
@@ -89,7 +203,7 @@ pub struct LatticeDeasciifier<'a> {
     morph_gen: MorphologicalCandidateGenerator<'a>,
     beam_width: usize,
     circumflex_mode: CircumflexMode,
-    plain_cache: RefCell<BTreeMap<String, CachedPlainToken>>,
+    plain_cache: RefCell<PlainTokenCache>,
 }
 
 impl<'a> LatticeDeasciifier<'a> {
@@ -132,7 +246,7 @@ impl<'a> LatticeDeasciifier<'a> {
             ),
             beam_width: beam_width.max(1),
             circumflex_mode,
-            plain_cache: RefCell::new(BTreeMap::new()),
+            plain_cache: RefCell::new(PlainTokenCache::default()),
         })
     }
 
@@ -259,8 +373,8 @@ impl<'a> LatticeDeasciifier<'a> {
             if tok.immutable {
                 let keep = Candidate::oov(&tok.ascii_lower, u16_len(&tok.original));
                 lattice.push(TokenLattice {
-                    candidates: vec![keep],
-                    empirical_log_priors: vec![0.0],
+                    candidates: CandSlice::Owned(vec![keep]),
+                    empirical_log_priors: PriorSlice::Owned(vec![0.0]),
                     char_relative_scores: vec![0.0],
                     unary_scores: Vec::new(),
                 });
@@ -278,8 +392,8 @@ impl<'a> LatticeDeasciifier<'a> {
                             vec![0.0]
                         };
                         lattice.push(TokenLattice {
-                            candidates: cands,
-                            empirical_log_priors: cached.empirical_log_priors,
+                            candidates: CandSlice::Shared(cands),
+                            empirical_log_priors: PriorSlice::Shared(cached.empirical_log_priors),
                             char_relative_scores: char_scores,
                             unary_scores: Vec::new(),
                         });
@@ -289,7 +403,7 @@ impl<'a> LatticeDeasciifier<'a> {
                 lattice.push(self.build_general_token_lattice(
                     text_u16,
                     tok,
-                    Some(cached.base_morph),
+                    Some(cached.base_morph.to_vec()),
                     dynamic,
                     scratch,
                 ));
@@ -306,13 +420,21 @@ impl<'a> LatticeDeasciifier<'a> {
         ascii_lower: &str,
         scratch: &mut AnalyzerScratch,
     ) -> CachedPlainToken {
-        if let Some(existing) = self.plain_cache.borrow().get(ascii_lower) {
-            return existing.clone();
-        }
+        let can_cache = ascii_lower.len() <= PLAIN_KEY_MAX_LEN;
+        let h = if can_cache {
+            let h = PlainTokenCache::hash_key(ascii_lower);
+            if let Some(existing) = self.plain_cache.borrow_mut().get(ascii_lower, h) {
+                return existing;
+            }
+            h
+        } else {
+            0
+        };
         let built = self.compute_plain_token(ascii_lower, scratch);
-        let mut cache = self.plain_cache.borrow_mut();
-        if cache.len() < MAX_PLAIN_TOKEN_CACHE && ascii_lower.len() <= 24 {
-            cache.insert(String::from(ascii_lower), built.clone());
+        if can_cache {
+            self.plain_cache
+                .borrow_mut()
+                .insert(ascii_lower, h, built.clone());
         }
         built
     }
@@ -323,44 +445,55 @@ impl<'a> LatticeDeasciifier<'a> {
         scratch: &mut AnalyzerScratch,
     ) -> CachedPlainToken {
         if self.priors.is_foreign_ascii_keep(ascii_lower, Casing::Lower) {
-            let keep = vec![Candidate::oov(ascii_lower, u16_len(ascii_lower))];
+            let keep: Rc<[Candidate]> =
+                Rc::from(vec![Candidate::oov(ascii_lower, u16_len(ascii_lower))]);
             return CachedPlainToken {
-                base_morph: keep.clone(),
+                base_morph: Rc::clone(&keep),
                 resolved_candidates: Some(keep),
-                empirical_log_priors: vec![0.0],
+                empirical_log_priors: Rc::from(&[0.0f32][..]),
             };
         }
 
-        let base_morph =
+        let base_vec =
             self.morph_gen
                 .analyze_plain_with_fallbacks(ascii_lower, None, None, scratch);
         let confusion = self.priors.get_confusion(ascii_lower, Casing::Lower, false);
-        if (base_morph.is_empty() && confusion.is_none())
-            || (!base_morph.is_empty() && confusion.is_none() && is_obscure_only_match(&base_morph))
+        if (base_vec.is_empty() && confusion.is_none())
+            || (!base_vec.is_empty() && confusion.is_none() && is_obscure_only_match(&base_vec))
         {
             return CachedPlainToken {
-                base_morph,
+                base_morph: Rc::from(base_vec),
                 resolved_candidates: None,
-                empirical_log_priors: vec![0.0],
+                empirical_log_priors: Rc::from(&[0.0f32][..]),
             };
         }
 
-        let mut merged = Vec::with_capacity(base_morph.len() + 2);
-        merged.extend(base_morph.iter().cloned());
+        if confusion.is_none() {
+            let priors: Rc<[f32]> = Rc::from(vec![0.0f32; base_vec.len()]);
+            let shared_base: Rc<[Candidate]> = Rc::from(base_vec);
+            return CachedPlainToken {
+                base_morph: Rc::clone(&shared_base),
+                resolved_candidates: Some(shared_base),
+                empirical_log_priors: priors,
+            };
+        }
+
+        let mut merged = Vec::with_capacity(base_vec.len() + 2);
+        merged.extend(base_vec.iter().cloned());
         self.merge_confusion_candidates(&mut merged, confusion, ascii_lower, false, None, scratch);
         if merged.is_empty() {
             return CachedPlainToken {
-                base_morph,
+                base_morph: Rc::from(base_vec),
                 resolved_candidates: None,
-                empirical_log_priors: vec![0.0],
+                empirical_log_priors: Rc::from(&[0.0f32][..]),
             };
         }
 
         let priors = build_empirical_priors_simple(&merged, confusion);
         CachedPlainToken {
-            base_morph,
-            resolved_candidates: Some(merged),
-            empirical_log_priors: priors,
+            base_morph: Rc::from(base_vec),
+            resolved_candidates: Some(Rc::from(merged)),
+            empirical_log_priors: Rc::from(priors),
         }
     }
 
@@ -455,8 +588,8 @@ impl<'a> LatticeDeasciifier<'a> {
         };
 
         TokenLattice {
-            candidates,
-            empirical_log_priors: log_priors,
+            candidates: CandSlice::Owned(candidates),
+            empirical_log_priors: PriorSlice::Owned(log_priors),
             char_relative_scores: char_scores,
             unary_scores: Vec::new(),
         }
@@ -785,7 +918,7 @@ fn refine_with_wide_context(
     feat_buf: &mut [u64; FEATURE_BUFFER_SIZE],
 ) {
     let n = lattice.len();
-    let columns: Vec<Vec<Candidate>> = lattice.iter().map(|c| c.candidates.clone()).collect();
+    let columns: Vec<&[Candidate]> = lattice.iter().map(|c| &*c.candidates).collect();
 
     for sweep in 0..2 {
         let mut changed = false;
@@ -823,7 +956,7 @@ fn refine_with_wide_context(
 fn refine_single_position(
     i: usize,
     lattice: &[TokenLattice],
-    columns: &[Vec<Candidate>],
+    columns: &[&[Candidate]],
     chosen: &mut [usize],
     boundary: &Candidate,
     sent_weights: &zemberek_pack::mphf::QuantizedWeightTableView<'_>,

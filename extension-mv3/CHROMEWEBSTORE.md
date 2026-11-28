@@ -72,6 +72,7 @@ Turkish
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.10 | 2026-11-28 | Profiled and optimized the Rust/WebAssembly engine end-to-end (`1.6x–2.1x` faster paragraph proofreading & normalization, `0.50 ms` uncached 20-word check, `-51%` heap allocations, `-0.50 MiB` lower Studio Wasm linear memory, `4.50 MiB` Core Lite Wasm memory) and tightened extension CSP to `object-src 'none'`. | Draft |
 | 0.2.9 | 2026-11-28 | Synced `RootAttribute::Vulgar` guards across spellchecker, lattice deasciifier, and normalizer so vulgar words are never suggested or synthesized from ASCII input (e.g. `sikildi -> sıkıldı`), and preserved explicit Turkish diacritics during Side Panel morphological disambiguation (`zmbk_analyze_disambiguate`). | Draft |
 | 0.2.8 | 2026-11-28 | Simplified Popup by moving Custom Dictionary (`Özel Sözlük`) to Extension Settings, split Side Panel `Denetle`/`Çözümle` into a dedicated `Gelişmiş` row so Copy/Clear never wrap, removed duplicate Side Panel subheader, and shortened extension header name to `Zemberek Türkçe Asistan`. | Draft |
 | 0.2.7 | 2026-11-28 | Redesigned Popup, Side Panel, Options, and in-page suggestion card/snackbar with native Google Material Design 3 styling (light/dark tokens, outlined pill buttons without default green fill, Material 3 switches) and accessible contrast. | Draft |

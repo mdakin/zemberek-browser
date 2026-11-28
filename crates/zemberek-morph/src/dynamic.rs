@@ -204,6 +204,32 @@ impl DynamicStemTrie {
         removed
     }
 
+    pub(crate) fn has_ascii_stem_longer_than(
+        &self,
+        input: &str,
+        min_exclusive_chars: usize,
+    ) -> bool {
+        if self.stems.is_empty() || min_exclusive_chars >= self.max_stem_chars {
+            return false;
+        }
+        let mut consumed_bytes = 0usize;
+        let mut ascii_prefix = String::with_capacity(32);
+        for (idx, ch) in input.chars().enumerate() {
+            if idx >= self.max_stem_chars {
+                break;
+            }
+            consumed_bytes += ch.len_utf8();
+            ascii_prefix.push(TurkishAlphabet::get_ascii_equal(ch));
+            if idx + 1 > min_exclusive_chars {
+                let prefix = &input[..consumed_bytes];
+                if self.stems.contains_key(prefix) || self.ascii_map.contains_key(&ascii_prefix) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(crate) fn find_exact_into(&self, input: &str, out: &mut Vec<StemMatch>) {
         if self.stems.is_empty() {
             return;

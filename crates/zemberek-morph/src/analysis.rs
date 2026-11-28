@@ -1,6 +1,8 @@
 use alloc::borrow::Cow;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Deref;
 use zemberek_core::{PrimaryPos, RootAttrMask, RootAttribute, SecondaryPos, TurkishAlphabet};
 use zemberek_pack::morph_fst::MorphFstView;
 use crate::lexicon::LexiconGraph;
@@ -123,12 +125,102 @@ pub struct MorphemeData {
     pub surface: String,
 }
 
+/// Inline stack-allocated derivational group boundary offsets (eliminates 1 `Vec<u8>` heap alloc per `SingleAnalysis`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupBounds {
+    len: u8,
+    data: [u8; 31],
+}
+
+impl GroupBounds {
+    #[inline]
+    pub const fn single_zero() -> Self {
+        Self {
+            len: 1,
+            data: [0; 31],
+        }
+    }
+
+    #[inline]
+    pub fn push(&mut self, val: u8) {
+        let idx = self.len as usize;
+        if idx < self.data.len() {
+            self.data[idx] = val;
+            self.len += 1;
+        }
+    }
+
+    #[inline]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[u8] {
+        &self.data[..self.len as usize]
+    }
+}
+
+/// Reference-counted slice of `SingleAnalysis` so word-level caches clone in O(1) with 0 heap allocations.
+#[derive(Clone, Debug)]
+pub struct SharedAnalyses(Rc<[SingleAnalysis]>);
+
+impl SharedAnalyses {
+    #[inline]
+    pub fn from_vec(v: Vec<SingleAnalysis>) -> Self {
+        Self(Rc::from(v))
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[SingleAnalysis] {
+        &self.0
+    }
+}
+
+impl Default for SharedAnalyses {
+    #[inline]
+    fn default() -> Self {
+        Self(Rc::from(&[][..]))
+    }
+}
+
+impl From<Vec<SingleAnalysis>> for SharedAnalyses {
+    #[inline]
+    fn from(v: Vec<SingleAnalysis>) -> Self {
+        Self::from_vec(v)
+    }
+}
+
+impl Deref for SharedAnalyses {
+    type Target = [SingleAnalysis];
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<'a> IntoIterator for &'a SharedAnalyses {
+    type Item = &'a SingleAnalysis;
+    type IntoIter = core::slice::Iter<'a, SingleAnalysis>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
 /// Exact port of `zemberek.morphology.analysis.SingleAnalysis`.
 #[derive(Clone, Debug)]
 pub struct SingleAnalysis {
     pub item: AnalysisItem,
     pub morphemes: Vec<MorphemeData>,
-    pub group_boundaries: Vec<u8>,
+    pub group_boundaries: GroupBounds,
 }
 
 impl SingleAnalysis {
@@ -143,7 +235,7 @@ impl SingleAnalysis {
                 morpheme_id: 0, // Morpheme.UNKNOWN
                 surface: String::from(input),
             }],
-            group_boundaries: alloc::vec![0],
+            group_boundaries: GroupBounds::single_zero(),
         }
     }
 
@@ -189,9 +281,10 @@ impl SingleAnalysis {
     }
 
     pub fn group_slice(&self, group_idx: usize) -> &[MorphemeData] {
-        let start = self.group_boundaries[group_idx] as usize;
-        let end = if group_idx + 1 < self.group_boundaries.len() {
-            self.group_boundaries[group_idx + 1] as usize
+        let gb = self.group_boundaries.as_slice();
+        let start = gb[group_idx] as usize;
+        let end = if group_idx + 1 < gb.len() {
+            gb[group_idx + 1] as usize
         } else {
             self.morphemes.len()
         };
@@ -233,7 +326,7 @@ impl SingleAnalysis {
         Self {
             item: new_item,
             morphemes,
-            group_boundaries: self.group_boundaries.clone(),
+            group_boundaries: self.group_boundaries,
         }
     }
 
@@ -379,7 +472,7 @@ fn group_surface_form(slice: &[MorphemeData]) -> String {
 pub struct WordAnalysis {
     pub input: String,
     pub normalized_input: String,
-    pub analyses: Vec<SingleAnalysis>,
+    pub analyses: SharedAnalyses,
 }
 
 impl WordAnalysis {

@@ -1,4 +1,3 @@
-use alloc::vec::Vec;
 use zemberek_core::{PrimaryPos, SecondaryPos};
 use zemberek_pack::mphf::QuantizedWeightTableView;
 use crate::candidate::Candidate;
@@ -392,7 +391,7 @@ pub fn score_trigram_only(
 pub fn score_candidate_in_sequence(
     token_index: usize,
     chosen_indices: &[usize],
-    columns: &[Vec<Candidate>],
+    columns: &[&[Candidate]],
     boundary: &Candidate,
     cand: &Candidate,
     unary_score: f32,

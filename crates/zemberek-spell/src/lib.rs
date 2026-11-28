@@ -11,8 +11,8 @@ use core::cmp::Ordering;
 use core::ops::Range;
 use zemberek_core::{PhonoMask, PhoneticAttribute, PrimaryPos, TurkishAlphabet};
 use zemberek_morph::{
-    AnalyzerScratch, CaseType, DynamicStemTrie, LexiconGraph, SingleAnalysis, TurkishMorphology,
-    WordAnalysisSurfaceFormatter,
+    AnalyzerScratch, CaseType, DynamicStemTrie, LexiconGraph, SharedAnalyses, SingleAnalysis,
+    TurkishMorphology, WordAnalysisSurfaceFormatter,
 };
 use zemberek_pack::clean_lm::CleanWordLmView;
 use zemberek_pack::ending_trie::EndingTrieView;
@@ -428,7 +428,7 @@ impl NearKeyTable {
 struct MorphCacheSlot {
     hash: u64,
     key: String,
-    analyses: Vec<SingleAnalysis>,
+    analyses: Option<SharedAnalyses>,
 }
 
 /// Reusable zero-alloc internal arena + bounded `4,096`-slot morph validity ring cache.
@@ -472,7 +472,7 @@ impl SpellWorkArena {
         for slot in &mut self.morph_cache {
             slot.hash = 0;
             slot.key.clear();
-            slot.analyses.clear();
+            slot.analyses = None;
         }
     }
 
@@ -610,10 +610,10 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> bool {
-        let wa = morph.analyze_word(input, dynamic, scratch);
+        let analyses = morph.analyze_word_analyses(input, dynamic, scratch);
         let case_type = WordAnalysisSurfaceFormatter::guess_case(input);
         let apostrophe = get_apostrophe(input);
-        for analysis in &wa.analyses {
+        for analysis in &analyses {
             if analysis.is_unknown() {
                 continue;
             }
@@ -786,31 +786,27 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             }
 
             let cache_idx = (word_hash as usize) & MORPH_CACHE_MASK;
-            let uncached_analyses: Vec<SingleAnalysis>;
+            let uncached_analyses: SharedAnalyses;
             let analyses: &[SingleAnalysis] = if use_cache
                 && morph_cache[cache_idx].hash == word_hash
                 && morph_cache[cache_idx].key == *utf8_buf
+                && morph_cache[cache_idx].analyses.is_some()
             {
-                &morph_cache[cache_idx].analyses
+                morph_cache[cache_idx].analyses.as_deref().unwrap()
             } else {
                 let computed = if is_pure_lower_letters {
-                    let mut res = analyzer.analyze_with_search_input(
-                        utf8_buf, utf8_buf, false, dynamic, &[], scratch,
-                    );
-                    if res.len() == 1 && res[0].is_unknown() {
-                        res.clear();
-                    }
-                    res
+                    morph.analyze_word_analyses(utf8_buf, dynamic, scratch)
                 } else {
-                    morph.analyze_word(utf8_buf, dynamic, scratch).analyses
+                    let _ = analyzer;
+                    morph.analyze_word_analyses(utf8_buf, dynamic, scratch)
                 };
                 if use_cache && utf8_buf.len() <= 40 {
                     let slot = &mut morph_cache[cache_idx];
                     slot.hash = word_hash;
                     slot.key.clear();
                     slot.key.push_str(utf8_buf);
-                    slot.analyses = computed;
-                    &slot.analyses
+                    slot.analyses = Some(computed);
+                    slot.analyses.as_deref().unwrap()
                 } else {
                     uncached_analyses = computed;
                     &uncached_analyses
