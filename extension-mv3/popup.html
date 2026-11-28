@@ -7,57 +7,113 @@
     <style>
       :root {
         color-scheme: light dark;
-        --bg-light: #ffffff;
-        --bg-dark: #18181b;
-        --surface-light: #f4f4f5;
-        --surface-dark: #27272a;
-        --fg-light: #18181b;
-        --fg-dark: #f4f4f5;
-        --muted-light: #52525b;
-        --muted-dark: #a1a1aa;
-        --border-light: #e4e4e7;
-        --border-dark: #3f3f46;
-        --accent-light: #0d9488;
-        --accent-dark: #2dd4bf;
-        --bg: var(--bg-light);
-        --surface: var(--surface-light);
-        --fg: var(--fg-light);
-        --muted: var(--muted-light);
-        --border: var(--border-light);
-        --accent: var(--accent-light);
-        accent-color: var(--accent);
+        --md-surface-light: #ffffff;
+        --md-surface-dark: #1f1f1f;
+        --md-surface-low-light: #f8fafd;
+        --md-surface-low-dark: #28292a;
+        --md-surface-container-light: #f0f4f9;
+        --md-surface-container-dark: #2d2f31;
+        --md-surface-high-light: #dde3ea;
+        --md-surface-high-dark: #37393b;
+        --md-on-surface-light: #1f1f1f;
+        --md-on-surface-dark: #e3e3e3;
+        --md-on-surface-variant-light: #444746;
+        --md-on-surface-variant-dark: #c4c7c5;
+        --md-primary-light: #0b57d0;
+        --md-primary-dark: #a8c7fa;
+        --md-on-primary-light: #ffffff;
+        --md-on-primary-dark: #062e6f;
+        --md-primary-container-light: #d3e3fd;
+        --md-primary-container-dark: #0842a0;
+        --md-on-primary-container-light: #041e49;
+        --md-on-primary-container-dark: #d3e3fd;
+        --md-outline-light: #747775;
+        --md-outline-dark: #8e918f;
+        --md-outline-variant-light: #c4c7c5;
+        --md-outline-variant-dark: #444746;
+        --md-inverse-surface-light: #303030;
+        --md-inverse-surface-dark: #e3e3e3;
+        --md-inverse-on-surface-light: #f2f2f2;
+        --md-inverse-on-surface-dark: #1f1f1f;
+        --md-hover-primary-light: rgba(11, 87, 208, 0.08);
+        --md-hover-primary-dark: rgba(168, 199, 250, 0.10);
+        --md-active-primary-light: rgba(11, 87, 208, 0.14);
+        --md-active-primary-dark: rgba(168, 199, 250, 0.16);
+        --md-hover-neutral-light: rgba(31, 31, 31, 0.08);
+        --md-hover-neutral-dark: rgba(227, 227, 227, 0.08);
+
+        --md-surface: var(--md-surface-light);
+        --md-surface-low: var(--md-surface-low-light);
+        --md-surface-container: var(--md-surface-container-light);
+        --md-surface-high: var(--md-surface-high-light);
+        --md-on-surface: var(--md-on-surface-light);
+        --md-on-surface-variant: var(--md-on-surface-variant-light);
+        --md-primary: var(--md-primary-light);
+        --md-on-primary: var(--md-on-primary-light);
+        --md-primary-container: var(--md-primary-container-light);
+        --md-on-primary-container: var(--md-on-primary-container-light);
+        --md-outline: var(--md-outline-light);
+        --md-outline-variant: var(--md-outline-variant-light);
+        --md-inverse-surface: var(--md-inverse-surface-light);
+        --md-inverse-on-surface: var(--md-inverse-on-surface-light);
+        --md-hover-primary: var(--md-hover-primary-light);
+        --md-active-primary: var(--md-active-primary-light);
+        --md-hover-neutral: var(--md-hover-neutral-light);
       }
 
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: var(--bg-dark);
-          --surface: var(--surface-dark);
-          --fg: var(--fg-dark);
-          --muted: var(--muted-dark);
-          --border: var(--border-dark);
-          --accent: var(--accent-dark);
+          --md-surface: var(--md-surface-dark);
+          --md-surface-low: var(--md-surface-low-dark);
+          --md-surface-container: var(--md-surface-container-dark);
+          --md-surface-high: var(--md-surface-high-dark);
+          --md-on-surface: var(--md-on-surface-dark);
+          --md-on-surface-variant: var(--md-on-surface-variant-dark);
+          --md-primary: var(--md-primary-dark);
+          --md-on-primary: var(--md-on-primary-dark);
+          --md-primary-container: var(--md-primary-container-dark);
+          --md-on-primary-container: var(--md-on-primary-container-dark);
+          --md-outline: var(--md-outline-dark);
+          --md-outline-variant: var(--md-outline-variant-dark);
+          --md-inverse-surface: var(--md-inverse-surface-dark);
+          --md-inverse-on-surface: var(--md-inverse-on-surface-dark);
+          --md-hover-primary: var(--md-hover-primary-dark);
+          --md-active-primary: var(--md-active-primary-dark);
+          --md-hover-neutral: var(--md-hover-neutral-dark);
         }
       }
 
       @supports (color: light-dark(white, black)) {
         :root {
-          --bg: light-dark(var(--bg-light), var(--bg-dark));
-          --surface: light-dark(var(--surface-light), var(--surface-dark));
-          --fg: light-dark(var(--fg-light), var(--fg-dark));
-          --muted: light-dark(var(--muted-light), var(--muted-dark));
-          --border: light-dark(var(--border-light), var(--border-dark));
-          --accent: light-dark(var(--accent-light), var(--accent-dark));
+          --md-surface: light-dark(var(--md-surface-light), var(--md-surface-dark));
+          --md-surface-low: light-dark(var(--md-surface-low-light), var(--md-surface-low-dark));
+          --md-surface-container: light-dark(var(--md-surface-container-light), var(--md-surface-container-dark));
+          --md-surface-high: light-dark(var(--md-surface-high-light), var(--md-surface-high-dark));
+          --md-on-surface: light-dark(var(--md-on-surface-light), var(--md-on-surface-dark));
+          --md-on-surface-variant: light-dark(var(--md-on-surface-variant-light), var(--md-on-surface-variant-dark));
+          --md-primary: light-dark(var(--md-primary-light), var(--md-primary-dark));
+          --md-on-primary: light-dark(var(--md-on-primary-light), var(--md-on-primary-dark));
+          --md-primary-container: light-dark(var(--md-primary-container-light), var(--md-primary-container-dark));
+          --md-on-primary-container: light-dark(var(--md-on-primary-container-light), var(--md-on-primary-container-dark));
+          --md-outline: light-dark(var(--md-outline-light), var(--md-outline-dark));
+          --md-outline-variant: light-dark(var(--md-outline-variant-light), var(--md-outline-variant-dark));
+          --md-inverse-surface: light-dark(var(--md-inverse-surface-light), var(--md-inverse-surface-dark));
+          --md-inverse-on-surface: light-dark(var(--md-inverse-on-surface-light), var(--md-inverse-on-surface-dark));
+          --md-hover-primary: light-dark(var(--md-hover-primary-light), var(--md-hover-primary-dark));
+          --md-active-primary: light-dark(var(--md-active-primary-light), var(--md-active-primary-dark));
+          --md-hover-neutral: light-dark(var(--md-hover-neutral-light), var(--md-hover-neutral-dark));
         }
       }
 
       body {
         margin: 0;
-        inline-size: 356px;
-        padding: 12px 14px;
-        background: var(--bg);
-        color: var(--fg);
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        inline-size: 360px;
+        padding: 12px 16px 14px;
+        background: var(--md-surface);
+        color: var(--md-on-surface);
+        font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
         font-size: 13px;
+        line-height: 1.45;
         box-sizing: border-box;
         overflow-x: hidden;
       }
@@ -66,110 +122,147 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 9px;
+        margin-bottom: 10px;
       }
 
       .brand {
         display: flex;
         align-items: center;
         gap: 8px;
-        font-weight: 700;
+        font-weight: 500;
         font-size: 14px;
+        letter-spacing: 0.01em;
+        color: var(--md-on-surface);
+      }
+
+      .brand img {
+        opacity: 0.88;
       }
 
       @media (prefers-color-scheme: dark) {
         .brand img {
-          filter: invert(0.95);
+          filter: invert(0.92);
+          opacity: 1;
         }
       }
 
       .section-label {
         display: block;
-        font-size: 11px;
-        color: var(--muted);
-        font-weight: 600;
-        margin-bottom: 4px;
+        font-size: 11.5px;
+        color: var(--md-on-surface-variant);
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        margin-bottom: 6px;
       }
 
       input[type="text"],
       textarea {
-        background: var(--surface);
-        color: var(--fg);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 8px 10px;
+        background: var(--md-surface);
+        color: var(--md-on-surface);
+        border: 1px solid var(--md-outline);
+        border-radius: 12px;
+        padding: 9px 12px;
         font-family: inherit;
         font-size: 13px;
         line-height: 1.45;
         box-sizing: border-box;
+        transition: border-color 120ms ease;
+      }
+
+      input[type="text"]::placeholder,
+      textarea::placeholder {
+        color: var(--md-on-surface-variant);
+        opacity: 0.8;
+      }
+
+      input[type="text"]:hover,
+      textarea:hover {
+        border-color: var(--md-on-surface);
       }
 
       input[type="text"]:focus-visible,
-      textarea:focus-visible,
-      button:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
+      textarea:focus-visible {
+        border-color: var(--md-primary);
+        outline: 2px solid var(--md-primary);
+        outline-offset: -1px;
       }
 
       textarea {
         width: 100%;
-        min-height: 136px;
+        min-height: 132px;
         resize: vertical;
-        margin-bottom: 8px;
+        margin-bottom: 10px;
       }
 
       .btn-row {
         display: flex;
         align-items: center;
         gap: 6px;
-        margin-bottom: 10px;
+        margin-bottom: 12px;
       }
 
       button {
         appearance: none;
-        border: 1px solid var(--border);
-        background: var(--surface);
-        color: var(--fg);
-        border-radius: 7px;
-        padding: 6px 11px;
-        min-block-size: 32px;
-        font-size: 12.5px;
-        font-weight: 600;
+        border: 1px solid var(--md-outline);
+        background: transparent;
+        color: var(--md-primary);
+        border-radius: 9999px;
+        padding: 0 14px;
+        min-block-size: 34px;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 5px;
-      }
-
-      button.primary {
-        background: #0d9488;
-        border-color: #0d9488;
-        color: #ffffff;
-        flex: 1;
+        gap: 6px;
+        transition: background-color 120ms ease, border-color 120ms ease;
       }
 
       button:hover {
-        opacity: 0.92;
+        background: var(--md-hover-primary);
+      }
+
+      button:active {
+        background: var(--md-active-primary);
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+      }
+
+      #btn-normalize,
+      #btn-deasciify {
+        flex: 1;
       }
 
       .icon-btn {
         padding: 0;
-        min-inline-size: 32px;
-        min-block-size: 32px;
-        color: var(--fg);
+        inline-size: 34px;
+        min-inline-size: 34px;
+        min-block-size: 34px;
+        border-color: var(--md-outline-variant);
+        color: var(--md-on-surface-variant);
+      }
+
+      .icon-btn:hover {
+        background: var(--md-hover-neutral);
+        color: var(--md-on-surface);
       }
 
       .icon-btn.ghost {
         background: transparent;
         border-color: transparent;
-        color: var(--muted);
+        color: var(--md-on-surface-variant);
       }
 
       .icon-btn.ghost:hover {
-        background: var(--surface);
-        border-color: var(--border);
-        color: var(--fg);
+        background: var(--md-hover-neutral);
+        border-color: transparent;
+        color: var(--md-on-surface);
       }
 
       .icon-svg {
@@ -188,8 +281,9 @@
       }
 
       .copy-btn[data-copied] {
-        border-color: var(--accent);
-        color: var(--accent);
+        border-color: var(--md-primary);
+        background: var(--md-primary-container);
+        color: var(--md-on-primary-container);
       }
 
       .copy-btn[data-copied] .icon-copy {
@@ -202,14 +296,14 @@
 
       .copy-tip {
         position: absolute;
-        inset-block-end: calc(100% + 5px);
+        inset-block-end: calc(100% + 6px);
         inset-inline-end: 0;
-        background: var(--fg);
-        color: var(--bg);
+        background: var(--md-inverse-surface);
+        color: var(--md-inverse-on-surface);
         font-size: 11px;
-        font-weight: 600;
-        padding: 2px 7px;
-        border-radius: 5px;
+        font-weight: 500;
+        padding: 3px 8px;
+        border-radius: 6px;
         white-space: nowrap;
         pointer-events: none;
         opacity: 0;
@@ -221,34 +315,31 @@
         opacity: 1;
       }
 
-      @media (prefers-reduced-motion: reduce) {
-        .copy-tip {
-          transition: none;
-        }
-      }
-
       .dict-section {
-        border-top: 1px solid var(--border);
-        padding-top: 9px;
+        border-top: 1px solid var(--md-outline-variant);
+        padding-top: 10px;
       }
 
       .dict-input-row {
         display: flex;
-        gap: 6px;
+        align-items: center;
+        gap: 8px;
       }
 
       .dict-input-row input {
         flex: 1;
-        padding: 5px 8px;
+        border-radius: 8px;
+        padding: 6px 10px;
+        min-block-size: 34px;
         font-size: 12.5px;
       }
 
       .dict-chips {
         display: flex;
         flex-wrap: wrap;
-        gap: 5px;
-        margin-top: 6px;
-        max-height: 68px;
+        gap: 6px;
+        margin-top: 8px;
+        max-height: 70px;
         overflow-y: auto;
       }
 
@@ -260,20 +351,32 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 2px 8px;
-        font-size: 11.5px;
+        background: var(--md-surface-low);
+        border: 1px solid var(--md-outline-variant);
+        border-radius: 8px;
+        padding: 2px 4px 2px 10px;
+        min-block-size: 26px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--md-on-surface);
       }
 
       .chip button {
         border: 0;
         background: transparent;
-        padding: 0 2px;
-        min-block-size: 18px;
-        color: var(--muted);
-        font-size: 12px;
+        padding: 0;
+        inline-size: 20px;
+        min-inline-size: 20px;
+        min-block-size: 20px;
+        border-radius: 9999px;
+        color: var(--md-on-surface-variant);
+        font-size: 14px;
+        line-height: 1;
+      }
+
+      .chip button:hover {
+        background: var(--md-hover-neutral);
+        color: var(--md-on-surface);
       }
 
       .footer-row {
@@ -281,35 +384,95 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-top: 9px;
-        padding-top: 7px;
-        border-top: 1px solid var(--border);
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--md-outline-variant);
       }
 
-      .checkbox-label {
+      .switch-label {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
-        min-block-size: 32px;
-        font-size: 12.5px;
+        gap: 10px;
+        min-block-size: 34px;
+        font-size: 13px;
         font-weight: 500;
-        color: var(--fg);
+        color: var(--md-on-surface);
         cursor: pointer;
         user-select: none;
       }
 
-      .checkbox-label input[type="checkbox"] {
-        accent-color: var(--accent);
-        inline-size: 15px;
-        aspect-ratio: 1;
+      .md-switch {
+        appearance: none;
+        position: relative;
+        inline-size: 38px;
+        block-size: 22px;
         margin: 0;
+        border-radius: 9999px;
+        background: var(--md-surface-high);
+        border: 2px solid var(--md-outline);
+        box-sizing: border-box;
         cursor: pointer;
         flex: none;
+        transition: background-color 140ms ease, border-color 140ms ease;
       }
 
-      .checkbox-label input[type="checkbox"]:focus-visible {
-        outline: 2px solid var(--accent);
+      .md-switch::before {
+        content: "";
+        position: absolute;
+        inset-block-start: 50%;
+        inset-inline-start: 3px;
+        inline-size: 12px;
+        block-size: 12px;
+        border-radius: 9999px;
+        background: var(--md-outline);
+        transform: translateY(-50%);
+        transition: transform 140ms ease, inline-size 140ms ease, block-size 140ms ease, background-color 140ms ease;
+      }
+
+      .md-switch:checked {
+        background: var(--md-primary);
+        border-color: var(--md-primary);
+      }
+
+      .md-switch:checked::before {
+        inline-size: 16px;
+        block-size: 16px;
+        inset-inline-start: 2px;
+        transform: translate(14px, -50%);
+        background: var(--md-on-primary);
+      }
+
+      .md-switch:focus-visible {
+        outline: 2px solid var(--md-primary);
         outline-offset: 2px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        input[type="text"],
+        textarea,
+        button,
+        .copy-tip,
+        .md-switch,
+        .md-switch::before {
+          transition: none;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .md-switch {
+          border-color: ButtonText;
+          background: Canvas;
+        }
+        .md-switch::before {
+          background: ButtonText;
+        }
+        .md-switch:checked {
+          background: Highlight;
+          border-color: Highlight;
+        }
+        .md-switch:checked::before {
+          background: HighlightText;
+        }
       }
     </style>
   </head>
@@ -320,7 +483,7 @@
         <span>Zemberek Türkçe Asistan</span>
       </div>
       <button id="btn-open-settings" type="button" class="icon-btn ghost" aria-label="Eklenti ayarlarını aç" title="Ayarlar">
-        <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg class="icon-svg" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
@@ -333,22 +496,22 @@
     ></textarea>
 
     <div class="btn-row">
-      <button id="btn-normalize" type="button" class="primary">Düzelt</button>
+      <button id="btn-normalize" type="button">Düzelt</button>
       <button id="btn-deasciify" type="button">Deasciify</button>
       <span class="copy-wrap">
         <button id="btn-copy" type="button" class="icon-btn copy-btn" aria-label="Metni panoya kopyala" title="Kopyala">
-          <svg class="icon-svg icon-copy" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="icon-svg icon-copy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
           </svg>
-          <svg class="icon-svg icon-check" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="icon-svg icon-check" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
         </button>
         <span class="copy-tip" role="status"></span>
       </span>
       <button id="btn-clear" type="button" class="icon-btn" aria-label="Metni temizle" title="Temizle">
-        <svg class="icon-svg" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 6h18"></path>
           <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
           <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
@@ -366,12 +529,12 @@
     </div>
 
     <div class="footer-row">
-      <label class="checkbox-label" for="toggle-enabled">
-        <input id="toggle-enabled" type="checkbox" checked />
+      <label class="switch-label" for="toggle-enabled">
+        <input id="toggle-enabled" class="md-switch" type="checkbox" role="switch" checked />
         <span>Sayfa içi denetim aktif</span>
       </label>
       <button id="btn-open-sidepanel" type="button" class="icon-btn" aria-label="Yan panelde aç" title="Yan Panelde Aç">
-        <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="3" width="18" height="18" rx="2"></rect>
           <line x1="15" y1="3" x2="15" y2="21"></line>
         </svg>

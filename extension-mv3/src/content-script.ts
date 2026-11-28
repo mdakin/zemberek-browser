@@ -189,46 +189,112 @@ const SHADOW_UI_CSS = `
   overflow: visible !important;
   pointer-events: none !important;
   color-scheme: light dark;
-  --zmbk-bg-light: #ffffff;
-  --zmbk-bg-dark: #18181b;
-  --zmbk-fg-light: #18181b;
-  --zmbk-fg-dark: #f4f4f5;
-  --zmbk-muted-light: #52525b;
-  --zmbk-muted-dark: #a1a1aa;
-  --zmbk-border-light: #e4e4e7;
-  --zmbk-border-dark: #3f3f46;
-  --zmbk-accent-light: #0d9488;
-  --zmbk-accent-dark: #2dd4bf;
-  --zmbk-chip-bg-light: #f0fdfa;
-  --zmbk-chip-bg-dark: #134e4a;
-  --zmbk-bg: var(--zmbk-bg-light);
+  --zmbk-surface-light: #f8fafd;
+  --zmbk-surface-dark: #28292a;
+  --zmbk-fg-light: #1f1f1f;
+  --zmbk-fg-dark: #e3e3e3;
+  --zmbk-muted-light: #444746;
+  --zmbk-muted-dark: #c4c7c5;
+  --zmbk-outline-light: #747775;
+  --zmbk-outline-dark: #8e918f;
+  --zmbk-outline-variant-light: #c4c7c5;
+  --zmbk-outline-variant-dark: #444746;
+  --zmbk-primary-light: #0b57d0;
+  --zmbk-primary-dark: #a8c7fa;
+  --zmbk-on-primary-light: #ffffff;
+  --zmbk-on-primary-dark: #062e6f;
+  --zmbk-primary-container-light: #d3e3fd;
+  --zmbk-primary-container-dark: #0842a0;
+  --zmbk-on-primary-container-light: #041e49;
+  --zmbk-on-primary-container-dark: #d3e3fd;
+  --zmbk-hover-neutral-light: rgba(31, 31, 31, 0.08);
+  --zmbk-hover-neutral-dark: rgba(227, 227, 227, 0.08);
+  --zmbk-inv-surface-light: #303030;
+  --zmbk-inv-surface-dark: #e3e3e3;
+  --zmbk-inv-fg-light: #f2f2f2;
+  --zmbk-inv-fg-dark: #1f1f1f;
+  --zmbk-inv-primary-light: #a8c7fa;
+  --zmbk-inv-primary-dark: #0b57d0;
+  --zmbk-cat-spell-bg-light: #fce8e6;
+  --zmbk-cat-spell-fg-light: #b3261e;
+  --zmbk-cat-spell-bg-dark: #601410;
+  --zmbk-cat-spell-fg-dark: #f9dedc;
+  --zmbk-cat-clitic-bg-light: #d3e3fd;
+  --zmbk-cat-clitic-fg-light: #0b57d0;
+  --zmbk-cat-clitic-bg-dark: #0842a0;
+  --zmbk-cat-clitic-fg-dark: #d3e3fd;
+  --zmbk-cat-deasc-bg-light: #f3e8fd;
+  --zmbk-cat-deasc-fg-light: #681da8;
+  --zmbk-cat-deasc-bg-dark: #4a148c;
+  --zmbk-cat-deasc-fg-dark: #e9ddff;
+
+  --zmbk-surface: var(--zmbk-surface-light);
   --zmbk-fg: var(--zmbk-fg-light);
   --zmbk-muted: var(--zmbk-muted-light);
-  --zmbk-border: var(--zmbk-border-light);
-  --zmbk-accent: var(--zmbk-accent-light);
-  --zmbk-chip-bg: var(--zmbk-chip-bg-light);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --zmbk-outline: var(--zmbk-outline-light);
+  --zmbk-outline-variant: var(--zmbk-outline-variant-light);
+  --zmbk-primary: var(--zmbk-primary-light);
+  --zmbk-on-primary: var(--zmbk-on-primary-light);
+  --zmbk-primary-container: var(--zmbk-primary-container-light);
+  --zmbk-on-primary-container: var(--zmbk-on-primary-container-light);
+  --zmbk-hover-neutral: var(--zmbk-hover-neutral-light);
+  --zmbk-inv-surface: var(--zmbk-inv-surface-light);
+  --zmbk-inv-fg: var(--zmbk-inv-fg-light);
+  --zmbk-inv-primary: var(--zmbk-inv-primary-light);
+  --zmbk-cat-spell-bg: var(--zmbk-cat-spell-bg-light);
+  --zmbk-cat-spell-fg: var(--zmbk-cat-spell-fg-light);
+  --zmbk-cat-clitic-bg: var(--zmbk-cat-clitic-bg-light);
+  --zmbk-cat-clitic-fg: var(--zmbk-cat-clitic-fg-light);
+  --zmbk-cat-deasc-bg: var(--zmbk-cat-deasc-bg-light);
+  --zmbk-cat-deasc-fg: var(--zmbk-cat-deasc-fg-light);
+  font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :host {
-    --zmbk-bg: var(--zmbk-bg-dark);
+    --zmbk-surface: var(--zmbk-surface-dark);
     --zmbk-fg: var(--zmbk-fg-dark);
     --zmbk-muted: var(--zmbk-muted-dark);
-    --zmbk-border: var(--zmbk-border-dark);
-    --zmbk-accent: var(--zmbk-accent-dark);
-    --zmbk-chip-bg: var(--zmbk-chip-bg-dark);
+    --zmbk-outline: var(--zmbk-outline-dark);
+    --zmbk-outline-variant: var(--zmbk-outline-variant-dark);
+    --zmbk-primary: var(--zmbk-primary-dark);
+    --zmbk-on-primary: var(--zmbk-on-primary-dark);
+    --zmbk-primary-container: var(--zmbk-primary-container-dark);
+    --zmbk-on-primary-container: var(--zmbk-on-primary-container-dark);
+    --zmbk-hover-neutral: var(--zmbk-hover-neutral-dark);
+    --zmbk-inv-surface: var(--zmbk-inv-surface-dark);
+    --zmbk-inv-fg: var(--zmbk-inv-fg-dark);
+    --zmbk-inv-primary: var(--zmbk-inv-primary-dark);
+    --zmbk-cat-spell-bg: var(--zmbk-cat-spell-bg-dark);
+    --zmbk-cat-spell-fg: var(--zmbk-cat-spell-fg-dark);
+    --zmbk-cat-clitic-bg: var(--zmbk-cat-clitic-bg-dark);
+    --zmbk-cat-clitic-fg: var(--zmbk-cat-clitic-fg-dark);
+    --zmbk-cat-deasc-bg: var(--zmbk-cat-deasc-bg-dark);
+    --zmbk-cat-deasc-fg: var(--zmbk-cat-deasc-fg-dark);
   }
 }
 
 @supports (color: light-dark(white, black)) {
   :host {
-    --zmbk-bg: light-dark(var(--zmbk-bg-light), var(--zmbk-bg-dark));
+    --zmbk-surface: light-dark(var(--zmbk-surface-light), var(--zmbk-surface-dark));
     --zmbk-fg: light-dark(var(--zmbk-fg-light), var(--zmbk-fg-dark));
     --zmbk-muted: light-dark(var(--zmbk-muted-light), var(--zmbk-muted-dark));
-    --zmbk-border: light-dark(var(--zmbk-border-light), var(--zmbk-border-dark));
-    --zmbk-accent: light-dark(var(--zmbk-accent-light), var(--zmbk-accent-dark));
-    --zmbk-chip-bg: light-dark(var(--zmbk-chip-bg-light), var(--zmbk-chip-bg-dark));
+    --zmbk-outline: light-dark(var(--zmbk-outline-light), var(--zmbk-outline-dark));
+    --zmbk-outline-variant: light-dark(var(--zmbk-outline-variant-light), var(--zmbk-outline-variant-dark));
+    --zmbk-primary: light-dark(var(--zmbk-primary-light), var(--zmbk-primary-dark));
+    --zmbk-on-primary: light-dark(var(--zmbk-on-primary-light), var(--zmbk-on-primary-dark));
+    --zmbk-primary-container: light-dark(var(--zmbk-primary-container-light), var(--zmbk-primary-container-dark));
+    --zmbk-on-primary-container: light-dark(var(--zmbk-on-primary-container-light), var(--zmbk-on-primary-container-dark));
+    --zmbk-hover-neutral: light-dark(var(--zmbk-hover-neutral-light), var(--zmbk-hover-neutral-dark));
+    --zmbk-inv-surface: light-dark(var(--zmbk-inv-surface-light), var(--zmbk-inv-surface-dark));
+    --zmbk-inv-fg: light-dark(var(--zmbk-inv-fg-light), var(--zmbk-inv-fg-dark));
+    --zmbk-inv-primary: light-dark(var(--zmbk-inv-primary-light), var(--zmbk-inv-primary-dark));
+    --zmbk-cat-spell-bg: light-dark(var(--zmbk-cat-spell-bg-light), var(--zmbk-cat-spell-bg-dark));
+    --zmbk-cat-spell-fg: light-dark(var(--zmbk-cat-spell-fg-light), var(--zmbk-cat-spell-fg-dark));
+    --zmbk-cat-clitic-bg: light-dark(var(--zmbk-cat-clitic-bg-light), var(--zmbk-cat-clitic-bg-dark));
+    --zmbk-cat-clitic-fg: light-dark(var(--zmbk-cat-clitic-fg-light), var(--zmbk-cat-clitic-fg-dark));
+    --zmbk-cat-deasc-bg: light-dark(var(--zmbk-cat-deasc-bg-light), var(--zmbk-cat-deasc-bg-dark));
+    --zmbk-cat-deasc-fg: light-dark(var(--zmbk-cat-deasc-fg-light), var(--zmbk-cat-deasc-fg-dark));
   }
 }
 
@@ -248,14 +314,14 @@ const SHADOW_UI_CSS = `
   position: fixed;
   z-index: 2147483646;
   pointer-events: auto;
-  min-width: 240px;
-  max-width: 340px;
-  background: var(--zmbk-bg);
+  min-width: 244px;
+  max-width: 344px;
+  background: var(--zmbk-surface);
   color: var(--zmbk-fg);
-  border: 1px solid var(--zmbk-border);
-  border-radius: 10px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
-  padding: 10px 12px;
+  border: 1px solid var(--zmbk-outline-variant);
+  border-radius: 12px;
+  box-shadow: 0 2px 6px 2px rgba(0, 0, 0, 0.12), 0 1px 2px 0 rgba(0, 0, 0, 0.24);
+  padding: 12px;
   box-sizing: border-box;
   contain: layout style paint;
   font-size: 13px;
@@ -280,7 +346,7 @@ const SHADOW_UI_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .zmbk-cat-badge {
@@ -288,30 +354,30 @@ const SHADOW_UI_CSS = `
   align-items: center;
   gap: 5px;
   font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 9999px;
 }
 
 .zmbk-cat-spelling {
-  background: rgba(220, 38, 38, 0.14);
-  color: #dc2626;
+  background: var(--zmbk-cat-spell-bg);
+  color: var(--zmbk-cat-spell-fg);
 }
 
 .zmbk-cat-clitic {
-  background: rgba(37, 99, 235, 0.14);
-  color: #2563eb;
+  background: var(--zmbk-cat-clitic-bg);
+  color: var(--zmbk-cat-clitic-fg);
 }
 
 .zmbk-cat-deasc {
-  background: rgba(147, 51, 234, 0.14);
-  color: #9333ea;
+  background: var(--zmbk-cat-deasc-bg);
+  color: var(--zmbk-cat-deasc-fg);
 }
 
 .zmbk-morph-badge {
   font-size: 11px;
   color: var(--zmbk-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -322,26 +388,31 @@ const SHADOW_UI_CSS = `
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .zmbk-sug-btn {
   appearance: none;
-  border: 1px solid var(--zmbk-accent);
-  background: var(--zmbk-chip-bg);
-  color: var(--zmbk-fg);
-  font-weight: 600;
+  border: 1px solid transparent;
+  background: var(--zmbk-primary-container);
+  color: var(--zmbk-on-primary-container);
+  font-family: inherit;
+  font-weight: 500;
   font-size: 13px;
-  padding: 4px 10px;
-  border-radius: 7px;
+  padding: 5px 12px;
+  border-radius: 9999px;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.zmbk-sug-btn:hover,
+.zmbk-sug-btn:hover {
+  background: var(--zmbk-primary);
+  color: var(--zmbk-on-primary);
+}
+
 .zmbk-sug-btn:focus-visible {
-  background: var(--zmbk-accent);
-  color: #ffffff;
-  outline: none;
+  outline: 2px solid var(--zmbk-primary);
+  outline-offset: 2px;
 }
 
 .zmbk-footer {
@@ -349,26 +420,32 @@ const SHADOW_UI_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  border-top: 1px solid var(--zmbk-border);
-  padding-top: 7px;
+  border-top: 1px solid var(--zmbk-outline-variant);
+  padding-top: 8px;
 }
 
 .zmbk-secondary-btn {
   appearance: none;
-  border: 1px solid var(--zmbk-border);
+  border: 1px solid var(--zmbk-outline-variant);
   background: transparent;
   color: var(--zmbk-muted);
+  font-family: inherit;
   font-size: 11.5px;
-  padding: 3px 8px;
-  border-radius: 6px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 9999px;
   cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.zmbk-secondary-btn:hover,
-.zmbk-secondary-btn:focus-visible {
+.zmbk-secondary-btn:hover {
+  background: var(--zmbk-hover-neutral);
   color: var(--zmbk-fg);
-  border-color: var(--zmbk-fg);
-  outline: none;
+}
+
+.zmbk-secondary-btn:focus-visible {
+  outline: 2px solid var(--zmbk-primary);
+  outline-offset: 2px;
 }
 
 .zmbk-toast-region {
@@ -387,23 +464,24 @@ const SHADOW_UI_CSS = `
   inset: auto;
   position: relative;
   pointer-events: auto;
-  border: 1px solid var(--zmbk-border);
-  border-left: 4px solid var(--zmbk-accent);
-  background: var(--zmbk-bg);
-  color: var(--zmbk-fg);
+  border: 0;
+  background: var(--zmbk-inv-surface);
+  color: var(--zmbk-inv-fg);
   border-radius: 8px;
-  padding: 9px 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 10px 14px;
+  box-shadow: 0 3px 8px 1px rgba(0, 0, 0, 0.2), 0 1px 3px 0 rgba(0, 0, 0, 0.3);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   font-size: 12.5px;
   transition: opacity 0.18s ease, transform 0.18s ease;
   transition-behavior: allow-discrete;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .zmbk-sug-btn,
+  .zmbk-secondary-btn,
   .zmbk-toast {
     transition: none;
   }
@@ -411,13 +489,29 @@ const SHADOW_UI_CSS = `
 
 .zmbk-toast-close {
   appearance: none;
-  border: 1px solid var(--zmbk-border);
+  border: 0;
   background: transparent;
-  color: var(--zmbk-muted);
-  border-radius: 5px;
-  padding: 2px 6px;
-  font-size: 11px;
+  color: var(--zmbk-inv-primary);
+  border-radius: 9999px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+}
+
+.zmbk-toast-close:focus-visible {
+  outline: 2px solid var(--zmbk-inv-primary);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .zmbk-card,
+  .zmbk-sug-btn,
+  .zmbk-secondary-btn,
+  .zmbk-toast {
+    border: 1px solid CanvasText;
+  }
 }
 `;
 

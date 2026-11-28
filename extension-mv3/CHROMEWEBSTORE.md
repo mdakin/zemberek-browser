@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Zemberek Türkçe Yazım ve Düzeltme Asistanı
 
-> Last Updated: 2026-11-27
+> Last Updated: 2026-11-28
 
 ## Store Listing
 
@@ -72,6 +72,8 @@ Turkish
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.7 | 2026-11-28 | Redesigned Popup, Side Panel, Options, and in-page suggestion card/snackbar with native Google Material Design 3 styling (light/dark tokens, outlined pill buttons without default green fill, Material 3 switches) and accessible contrast. | Draft |
+| 0.2.6 | 2026-11-27 | Hardened 3-layer on-device language gate for mixed Turkish/foreign paragraphs, ASCII Turkish homograph protection, and single-word typo detection. | Draft |
 | 0.2.5 | 2026-11-27 | Upgraded Studio & Core Lite `.zmbk` models to 3.0M curated (`75/25` formal/conversational) `CleanWordLm` + `0.20.1` lexicon + `85K` `No-SmoothLm` Perceptron (`+0.66..+1.00 pp` `W-ERR` across unseen benchmarks, `0` corpus typo noise on `konrol`). | Draft |
 | 0.2.4 | 2026-11-27 | Added residual spellcheck fallback in Studio mode so unattested-bigram edit-distance-1 typos (e.g. `konrol -> kontrol`, `kitablar -> kitaplar`) are caught in both in-page checking and `Düzelt` normalization, with lowercase casing tie-breaking. | Draft |
 | 0.2.2 | 2026-11-27 | Updated extension toolbar, store, and UI branding to the official Zemberek spiral mainspring SVG/PNG icon set (16/32/48/128px). | Draft |

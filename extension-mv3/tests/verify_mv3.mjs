@@ -709,6 +709,8 @@ async function runRealChromiumE2E() {
           const cbRect = cb.getBoundingClientRect();
           const lblRect = lbl.getBoundingClientRect();
           const centerDeltaPx = Math.abs((cbRect.top + cbRect.height / 2) - (lblRect.top + lblRect.height / 2));
+          const normStyle = getComputedStyle(normBtn);
+          const deascStyle = getComputedStyle(deascBtn);
           return {
             hasRemovedControls: !document.getElementById("profile-select") && !document.getElementById("circumflex-select"),
             hasRemovedStats: !document.getElementById("worker-stats") && !document.body.textContent.includes("MiB"),
@@ -717,6 +719,9 @@ async function runRealChromiumE2E() {
             copyHasSvg: !!copyBtn.querySelector("svg"),
             spHasSvg: !!spBtn.querySelector("svg"),
             centerDeltaPx,
+            normBgSameAsDeasc: normStyle.backgroundColor === deascStyle.backgroundColor,
+            isPillButton: parseFloat(normStyle.borderTopLeftRadius) >= 999,
+            isMaterialSwitch: cb.getAttribute("role") === "switch",
           };
         })()`
       );
@@ -727,9 +732,12 @@ async function runRealChromiumE2E() {
     assert.equal(popupUiCheck.deascText, "Deasciify", "Familiar Deasciify button label");
     assert.equal(popupUiCheck.copyHasSvg, true, "Copy button uses standard icon");
     assert.equal(popupUiCheck.spHasSvg, true, "Open in Side Panel uses icon button");
+    assert.equal(popupUiCheck.normBgSameAsDeasc, true, "Düzelt button must not have default green primary fill");
+    assert.equal(popupUiCheck.isPillButton, true, "Buttons must use Material 3 pill radius");
+    assert.equal(popupUiCheck.isMaterialSwitch, true, "Toggle uses Material 3 switch role");
     assert.ok(
       popupUiCheck.centerDeltaPx <= 2.0,
-      `Checkbox vertical center misaligned by ${popupUiCheck.centerDeltaPx}px`
+      `Switch vertical center misaligned by ${popupUiCheck.centerDeltaPx}px`
     );
 
     const dictResult = await evalInSession(

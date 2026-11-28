@@ -7,57 +7,82 @@
     <style>
       :root {
         color-scheme: light dark;
-        --bg-light: #ffffff;
-        --bg-dark: #18181b;
-        --surface-light: #f4f4f5;
-        --surface-dark: #27272a;
-        --fg-light: #18181b;
-        --fg-dark: #f4f4f5;
-        --muted-light: #52525b;
-        --muted-dark: #a1a1aa;
-        --border-light: #e4e4e7;
-        --border-dark: #3f3f46;
-        --accent-light: #0d9488;
-        --accent-dark: #2dd4bf;
-        --bg: var(--bg-light);
-        --surface: var(--surface-light);
-        --fg: var(--fg-light);
-        --muted: var(--muted-light);
-        --border: var(--border-light);
-        --accent: var(--accent-light);
-        accent-color: var(--accent);
+        --md-surface-light: #ffffff;
+        --md-surface-dark: #1f1f1f;
+        --md-surface-low-light: #f8fafd;
+        --md-surface-low-dark: #28292a;
+        --md-surface-high-light: #dde3ea;
+        --md-surface-high-dark: #37393b;
+        --md-on-surface-light: #1f1f1f;
+        --md-on-surface-dark: #e3e3e3;
+        --md-on-surface-variant-light: #444746;
+        --md-on-surface-variant-dark: #c4c7c5;
+        --md-primary-light: #0b57d0;
+        --md-primary-dark: #a8c7fa;
+        --md-on-primary-light: #ffffff;
+        --md-on-primary-dark: #062e6f;
+        --md-primary-container-light: #d3e3fd;
+        --md-primary-container-dark: #0842a0;
+        --md-on-primary-container-light: #041e49;
+        --md-on-primary-container-dark: #d3e3fd;
+        --md-outline-light: #747775;
+        --md-outline-dark: #8e918f;
+        --md-outline-variant-light: #c4c7c5;
+        --md-outline-variant-dark: #444746;
+
+        --md-surface: var(--md-surface-light);
+        --md-surface-low: var(--md-surface-low-light);
+        --md-surface-high: var(--md-surface-high-light);
+        --md-on-surface: var(--md-on-surface-light);
+        --md-on-surface-variant: var(--md-on-surface-variant-light);
+        --md-primary: var(--md-primary-light);
+        --md-on-primary: var(--md-on-primary-light);
+        --md-primary-container: var(--md-primary-container-light);
+        --md-on-primary-container: var(--md-on-primary-container-light);
+        --md-outline: var(--md-outline-light);
+        --md-outline-variant: var(--md-outline-variant-light);
       }
 
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: var(--bg-dark);
-          --surface: var(--surface-dark);
-          --fg: var(--fg-dark);
-          --muted: var(--muted-dark);
-          --border: var(--border-dark);
-          --accent: var(--accent-dark);
+          --md-surface: var(--md-surface-dark);
+          --md-surface-low: var(--md-surface-low-dark);
+          --md-surface-high: var(--md-surface-high-dark);
+          --md-on-surface: var(--md-on-surface-dark);
+          --md-on-surface-variant: var(--md-on-surface-variant-dark);
+          --md-primary: var(--md-primary-dark);
+          --md-on-primary: var(--md-on-primary-dark);
+          --md-primary-container: var(--md-primary-container-dark);
+          --md-on-primary-container: var(--md-on-primary-container-dark);
+          --md-outline: var(--md-outline-dark);
+          --md-outline-variant: var(--md-outline-variant-dark);
         }
       }
 
       @supports (color: light-dark(white, black)) {
         :root {
-          --bg: light-dark(var(--bg-light), var(--bg-dark));
-          --surface: light-dark(var(--surface-light), var(--surface-dark));
-          --fg: light-dark(var(--fg-light), var(--fg-dark));
-          --muted: light-dark(var(--muted-light), var(--muted-dark));
-          --border: light-dark(var(--border-light), var(--border-dark));
-          --accent: light-dark(var(--accent-light), var(--accent-dark));
+          --md-surface: light-dark(var(--md-surface-light), var(--md-surface-dark));
+          --md-surface-low: light-dark(var(--md-surface-low-light), var(--md-surface-low-dark));
+          --md-surface-high: light-dark(var(--md-surface-high-light), var(--md-surface-high-dark));
+          --md-on-surface: light-dark(var(--md-on-surface-light), var(--md-on-surface-dark));
+          --md-on-surface-variant: light-dark(var(--md-on-surface-variant-light), var(--md-on-surface-variant-dark));
+          --md-primary: light-dark(var(--md-primary-light), var(--md-primary-dark));
+          --md-on-primary: light-dark(var(--md-on-primary-light), var(--md-on-primary-dark));
+          --md-primary-container: light-dark(var(--md-primary-container-light), var(--md-primary-container-dark));
+          --md-on-primary-container: light-dark(var(--md-on-primary-container-light), var(--md-on-primary-container-dark));
+          --md-outline: light-dark(var(--md-outline-light), var(--md-outline-dark));
+          --md-outline-variant: light-dark(var(--md-outline-variant-light), var(--md-outline-variant-dark));
         }
       }
 
       body {
         margin: 0;
         padding: 18px 20px;
-        min-width: 380px;
-        max-width: 540px;
-        background: var(--bg);
-        color: var(--fg);
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        min-width: 400px;
+        max-width: 560px;
+        background: var(--md-surface);
+        color: var(--md-on-surface);
+        font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
         font-size: 13.5px;
         line-height: 1.45;
         box-sizing: border-box;
@@ -66,26 +91,38 @@
       h1 {
         margin: 0 0 14px 0;
         font-size: 16px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 9px;
+      }
+
+      h1 img {
+        opacity: 0.88;
       }
 
       @media (prefers-color-scheme: dark) {
         h1 img {
-          filter: invert(0.95);
+          filter: invert(0.92);
+          opacity: 1;
         }
       }
 
       .group {
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        padding: 12px 14px;
+        background: var(--md-surface-low);
+        border: 1px solid var(--md-outline-variant);
+        border-radius: 12px;
+        padding: 14px 16px;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 14px;
         margin-bottom: 12px;
+      }
+
+      .group.switches-group {
+        padding: 6px 16px;
+        gap: 0;
       }
 
       .field {
@@ -95,55 +132,134 @@
       }
 
       .field-label {
-        font-size: 12.5px;
-        font-weight: 600;
-        color: var(--fg);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--md-on-surface);
       }
 
       .field-hint {
-        font-size: 11.5px;
-        color: var(--muted);
+        font-size: 12px;
+        color: var(--md-on-surface-variant);
       }
 
       select {
-        background: var(--bg);
-        color: var(--fg);
-        border: 1px solid var(--border);
-        border-radius: 7px;
-        padding: 7px 9px;
+        background-color: var(--md-surface);
+        color: var(--md-on-surface);
+        border: 1px solid var(--md-outline);
+        border-radius: 8px;
+        padding: 8px 12px;
+        min-block-size: 38px;
         font-family: inherit;
         font-size: 13px;
+        transition: border-color 120ms ease;
       }
 
-      .checkbox-row {
-        display: inline-flex;
+      select:hover {
+        border-color: var(--md-on-surface);
+      }
+
+      select:focus-visible {
+        border-color: var(--md-primary);
+        outline: 2px solid var(--md-primary);
+        outline-offset: -1px;
+      }
+
+      .switch-row {
+        display: flex;
         align-items: center;
-        gap: 0.65rem;
-        min-block-size: 36px;
+        justify-content: space-between;
+        gap: 16px;
+        min-block-size: 46px;
+        padding: 6px 0;
         cursor: pointer;
         user-select: none;
       }
 
-      .checkbox-row input[type="checkbox"] {
-        accent-color: var(--accent);
-        inline-size: 1.2em;
-        aspect-ratio: 1;
-        margin: 0;
-        cursor: pointer;
-        flex: none;
+      .switch-row + .switch-row {
+        border-top: 1px solid var(--md-outline-variant);
       }
 
-      .checkbox-row input[type="checkbox"]:focus-visible,
-      select:focus-visible {
-        outline: 2px solid var(--accent);
+      .switch-row span {
+        font-size: 13px;
+        color: var(--md-on-surface);
+      }
+
+      .md-switch {
+        appearance: none;
+        position: relative;
+        inline-size: 42px;
+        block-size: 24px;
+        margin: 0;
+        border-radius: 9999px;
+        background: var(--md-surface-high);
+        border: 2px solid var(--md-outline);
+        box-sizing: border-box;
+        cursor: pointer;
+        flex: none;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+
+      .md-switch::before {
+        content: "";
+        position: absolute;
+        inset-block-start: 50%;
+        inset-inline-start: 3px;
+        inline-size: 14px;
+        block-size: 14px;
+        border-radius: 9999px;
+        background: var(--md-outline);
+        transform: translateY(-50%);
+        transition: transform 140ms ease, inline-size 140ms ease, block-size 140ms ease, background-color 140ms ease;
+      }
+
+      .md-switch:checked {
+        background: var(--md-primary);
+        border-color: var(--md-primary);
+      }
+
+      .md-switch:checked::before {
+        inline-size: 18px;
+        block-size: 18px;
+        inset-inline-start: 2px;
+        transform: translate(16px, -50%);
+        background: var(--md-on-primary);
+      }
+
+      .md-switch:focus-visible {
+        outline: 2px solid var(--md-primary);
         outline-offset: 2px;
       }
 
       .saved-status {
-        min-block-size: 18px;
+        min-block-size: 20px;
         font-size: 12px;
-        color: var(--accent);
-        font-weight: 600;
+        color: var(--md-primary);
+        font-weight: 500;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        select,
+        .md-switch,
+        .md-switch::before {
+          transition: none;
+        }
+      }
+
+      @media (forced-colors: active) {
+        .md-switch {
+          border-color: ButtonText;
+          background: Canvas;
+        }
+        .md-switch::before {
+          background: ButtonText;
+        }
+        .md-switch:checked {
+          background: Highlight;
+          border-color: Highlight;
+        }
+        .md-switch:checked::before {
+          background: HighlightText;
+        }
       }
     </style>
   </head>
@@ -174,15 +290,15 @@
       </div>
     </div>
 
-    <div class="group">
-      <label class="checkbox-row" for="opt-ignore-non-tr">
-        <input id="opt-ignore-non-tr" type="checkbox" checked />
+    <div class="group switches-group">
+      <label class="switch-row" for="opt-ignore-non-tr">
         <span>Türkçe olmayan (İngilizce vb.) metinlerde öneri gösterme</span>
+        <input id="opt-ignore-non-tr" class="md-switch" type="checkbox" role="switch" checked />
       </label>
 
-      <label class="checkbox-row" for="opt-suppress-native">
-        <input id="opt-suppress-native" type="checkbox" checked />
+      <label class="switch-row" for="opt-suppress-native">
         <span>Zemberek aktifken tarayıcının çakışan yazım çizgilerini gizle</span>
+        <input id="opt-suppress-native" class="md-switch" type="checkbox" role="switch" checked />
       </label>
     </div>
 
