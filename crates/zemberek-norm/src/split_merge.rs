@@ -1842,55 +1842,68 @@ fn add_detached_word_two_token_merges<'a>(
 
     if !is_loc_or_abl && t2_low != "ki" && t2_low != "kü" {
         if !syntactically_blocked {
-            let mut concat_raw = String::with_capacity(t1_low.len() + t2_low.len());
-            concat_raw.push_str(t1_low);
-            concat_raw.push_str(t2_low);
-            if let Some(realized) =
-                gen.morph.realize_valid_word_or_null(&concat_raw, dynamic, scratch)
-            {
-                if !realized.contains("şey") && realized != "yada" && realized != "şuan" {
-                    let is_closed_pref = CLOSED_COMPOUND_PREFIXES
-                        .iter()
-                        .any(|&p| realized.starts_with(p));
-                    let is_split_ability = (t1_low.ends_with('a') || t1_low.ends_with('e'))
-                        && (t2_low.starts_with("bil") || t2.ascii.starts_with("bil"));
-                    let is_split_copula = is_split_copula_tail(t2_low)
-                        && gen.morph.has_regular_strict_analysis(&realized, dynamic, scratch)
-                        && (!(t2_low == "sa" || t2_low == "se")
-                            || gen.morph.summarize_morph(t1_low, dynamic, scratch).syntax_class
-                                == HEAD_SYNTAX_FINITE_OR_CONVERB);
-                    let closed_freq = gen.knowledge.clean_lm.unigram_count(&realized);
+            let quick = gen.morph.quick_concat_gate(t1_low, t1_chars, t2_low, dynamic);
+            if quick != Some(false) {
+                let mut concat_raw = String::with_capacity(t1_low.len() + t2_low.len());
+                concat_raw.push_str(t1_low);
+                concat_raw.push_str(t2_low);
+                if quick == Some(true)
+                    || gen
+                        .morph
+                        .can_possibly_parse_concat(&concat_raw, t1_low, t1_chars, t2_low, dynamic)
+                {
+                    if let Some(realized) =
+                        gen.morph.realize_valid_word_or_null(&concat_raw, dynamic, scratch)
+                    {
+                        if !realized.contains("şey") && realized != "yada" && realized != "şuan" {
+                            let is_closed_pref = CLOSED_COMPOUND_PREFIXES
+                                .iter()
+                                .any(|&p| realized.starts_with(p));
+                            let is_split_ability = (t1_low.ends_with('a') || t1_low.ends_with('e'))
+                                && (t2_low.starts_with("bil") || t2.ascii.starts_with("bil"));
+                            let is_split_copula = is_split_copula_tail(t2_low)
+                                && gen.morph.has_regular_strict_analysis(&realized, dynamic, scratch)
+                                && (!(t2_low == "sa" || t2_low == "se")
+                                    || gen.morph.summarize_morph(t1_low, dynamic, scratch).syntax_class
+                                        == HEAD_SYNTAX_FINITE_OR_CONVERB);
+                            let closed_freq = gen.knowledge.clean_lm.unigram_count(&realized);
 
-                    if is_closed_pref || is_split_ability || is_split_copula || closed_freq >= 80 {
-                        let surf = truecase_from_first(
-                            gen,
-                            t1,
-                            &realized,
-                            cap_here,
-                            sentence_all_caps,
-                            noisy_only_ctx,
-                            dynamic,
-                            scratch,
-                        );
-                        let diffs = count_diacritic_diffs(&concat_raw, &realized);
-                        out_arcs.push(gen.build_direct_arc(
-                            i,
-                            i + 2,
-                            surf,
-                            realized,
-                            SRC_COMPOUND_MERGE,
-                            0.0,
-                            if closed_freq > 0 {
-                                ln_f64(1.0 + (closed_freq as f64)) as f32
-                            } else {
-                                0.0
-                            },
-                            0.85,
-                            0.20,
-                            diffs,
-                            dynamic,
-                            scratch,
-                        ));
+                            if is_closed_pref
+                                || is_split_ability
+                                || is_split_copula
+                                || closed_freq >= 80
+                            {
+                                let surf = truecase_from_first(
+                                    gen,
+                                    t1,
+                                    &realized,
+                                    cap_here,
+                                    sentence_all_caps,
+                                    noisy_only_ctx,
+                                    dynamic,
+                                    scratch,
+                                );
+                                let diffs = count_diacritic_diffs(&concat_raw, &realized);
+                                out_arcs.push(gen.build_direct_arc(
+                                    i,
+                                    i + 2,
+                                    surf,
+                                    realized,
+                                    SRC_COMPOUND_MERGE,
+                                    0.0,
+                                    if closed_freq > 0 {
+                                        ln_f64(1.0 + (closed_freq as f64)) as f32
+                                    } else {
+                                        0.0
+                                    },
+                                    0.85,
+                                    0.20,
+                                    diffs,
+                                    dynamic,
+                                    scratch,
+                                ));
+                            }
+                        }
                     }
                 }
             }

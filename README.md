@@ -19,7 +19,7 @@ Browser extensions, zero-copy Rust + WebAssembly Turkish NLP engine, and modern 
   - `zemberek-spell`: Error-tolerant CSR stem+ending spellchecker ranked by `CleanWordLm`.
   - `zemberek-deasc`: 2-pass SOV `LatticeDeasciifier` + `CircumflexMode`.
   - `zemberek-norm`: `SpanLatticePerceptronNormalizer` emitting categorized `SpanIssue` diagnostics.
-  - `zemberek-wasm`: Streaming `.zmbk` loader, bounded caches, and binary UTF-16 IPC ABI (`333 KiB` gzipped Wasm).
+  - `zemberek-wasm`: Streaming `.zmbk` loader, bounded caches, and binary UTF-16 IPC ABI (`339 KiB` gzipped Wasm, `0.50 ms` uncached 20-word paragraph check).
   - Architecture & parity gates: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
 
 ## Quick Start

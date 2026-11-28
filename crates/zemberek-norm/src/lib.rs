@@ -18,7 +18,7 @@ use zemberek_morph::{AnalyzerScratch, DynamicStemTrie};
 use zemberek_pack::mphf::QuantizedWeightTableView;
 use zemberek_pack::norm::NormPerceptronView;
 use zemberek_pack::{PackError, ZmbkPack, SECT_NORM_PERCEPTRON};
-use zemberek_tok::{reconstruct_text, TurkishSentenceExtractor};
+use zemberek_tok::{reconstruct_text, SentenceSpan, SpanToken, TurkishSentenceExtractor};
 use crate::candidate_gen::{
     advance_lexical_history, is_standalone_question_clitic, next_lexical_word_or_null,
     SpanCandidateGenerator,
@@ -164,12 +164,22 @@ impl<'a> SpanLatticePerceptronNormalizer<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> (String, Vec<SpanIssue>) {
+        let (norm, iss, _) = self.check_sentence_with_tokens(raw_sentence, dynamic, scratch);
+        (norm, iss)
+    }
+
+    pub fn check_sentence_with_tokens(
+        &self,
+        raw_sentence: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> (String, Vec<SpanIssue>, Vec<SpanToken>) {
         if raw_sentence.is_empty() {
-            return (String::new(), Vec::new());
+            return (String::new(), Vec::new(), Vec::new());
         }
         let lattice = self.generator.build_lattice(raw_sentence, dynamic, scratch);
         if lattice.tokens.is_empty() {
-            return (String::from(raw_sentence), Vec::new());
+            return (String::from(raw_sentence), Vec::new(), lattice.tokens);
         }
         let (path_refs, histories, _) = self.decode_viterbi_internal(&lattice, dynamic, scratch);
         let normalized = reconstruct_text(&lattice.tokens, &path_refs);
@@ -218,7 +228,7 @@ impl<'a> SpanLatticePerceptronNormalizer<'a> {
             });
         }
 
-        (normalized, issues)
+        (normalized, issues, lattice.tokens)
     }
 
     /// Segments a multi-sentence paragraph with `TurkishSentenceExtractor::DEFAULT` and returns all
@@ -229,14 +239,25 @@ impl<'a> SpanLatticePerceptronNormalizer<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> Vec<SpanIssue> {
+        self.check_paragraph_with_tokens(paragraph, dynamic, scratch).0
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn check_paragraph_with_tokens(
+        &self,
+        paragraph: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> (Vec<SpanIssue>, Vec<(SentenceSpan, Vec<SpanToken>)>) {
         if paragraph.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let sent_spans = TurkishSentenceExtractor::DEFAULT.extract_raw_spans(paragraph);
         let mut out = Vec::new();
+        let mut sent_toks = Vec::with_capacity(sent_spans.len());
         for sp in sent_spans {
             let sent_str = &paragraph[sp.utf8_start..sp.utf8_end];
-            let (_, sent_issues) = self.check_sentence(sent_str, dynamic, scratch);
+            let (_, sent_issues, toks) = self.check_sentence_with_tokens(sent_str, dynamic, scratch);
             for mut iss in sent_issues {
                 iss.utf8_start += sp.utf8_start;
                 iss.utf8_end += sp.utf8_start;
@@ -244,8 +265,9 @@ impl<'a> SpanLatticePerceptronNormalizer<'a> {
                 iss.utf16_end += sp.utf16_start;
                 out.push(iss);
             }
+            sent_toks.push((sp, toks));
         }
-        out
+        (out, sent_toks)
     }
 
     #[allow(clippy::too_many_arguments)]

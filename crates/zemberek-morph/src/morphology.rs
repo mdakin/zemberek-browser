@@ -5,8 +5,11 @@ use zemberek_core::{PrimaryPos, RootAttribute, SecondaryPos, TurkishAlphabet};
 use zemberek_pack::morph_fst::MorphFstView;
 use zemberek_pack::{PackError, ZmbkPack, SECT_MORPH_FST};
 use zemberek_tok::{Token, TokenType, TurkishTokenizer};
-use crate::analysis::{SingleAnalysis, WordAnalysis};
-use crate::analyzer::{AnalyzerScratch, RuleBasedAnalyzer};
+use crate::analysis::{SharedAnalyses, SingleAnalysis, WordAnalysis};
+use crate::analyzer::{
+    AnalyzerScratch, RuleBasedAnalyzer, WordCacheSlot, WORD_CACHE_MASK, WORD_CACHE_MAX_KEY_LEN,
+    WORD_CACHE_SETS,
+};
 use crate::dynamic::DynamicStemTrie;
 use crate::generator::{InformalAnalysisConverter, WordGenerator};
 use crate::lexicon::LexiconGraph;
@@ -37,7 +40,156 @@ pub struct TurkishMorphology<'a> {
     pub config: MorphologyConfig,
 }
 
+const TAG_ANALYZE_WORD: u8 = 0x1F;
+
 impl<'a> TurkishMorphology<'a> {
+    #[inline]
+    fn cfg_bits(&self) -> u8 {
+        (if self.config.use_informal { 1 } else { 0 })
+            | (if self.config.ignore_diacritics { 2 } else { 0 })
+            | (if self.config.use_unidentified_token_analyzer {
+                4
+            } else {
+                0
+            })
+    }
+
+    #[inline]
+    fn word_cache_hash(&self, tag: u8, word: &str) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325
+            ^ ((self.cfg_bits() as u64) << 8)
+            ^ (tag as u64);
+        for &b in word.as_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= h >> 32;
+        if h == 0 {
+            1
+        } else {
+            h
+        }
+    }
+
+    #[inline]
+    fn ensure_word_cache(&self, scratch: &mut AnalyzerScratch) {
+        let fid = self.fst.arcs.as_ptr() as usize;
+        if scratch.word_cache_fst_id != fid || scratch.word_cache.len() != WORD_CACHE_SETS * 2 {
+            scratch.word_cache.clear();
+            scratch
+                .word_cache
+                .resize_with(WORD_CACHE_SETS * 2, WordCacheSlot::default);
+            scratch.word_cache_fst_id = fid;
+        }
+    }
+
+    #[inline]
+    fn lookup_word_cache(
+        &self,
+        hash: u64,
+        word: &str,
+        scratch: &mut AnalyzerScratch,
+    ) -> Option<(bool, SharedAnalyses, usize)> {
+        self.ensure_word_cache(scratch);
+        let wb = word.as_bytes();
+        let base = ((hash as usize) & WORD_CACHE_MASK) * 2;
+        for way in 0..2 {
+            let idx = base + way;
+            let s = &scratch.word_cache[idx];
+            if s.hash == hash
+                && (s.key_len as usize) == wb.len()
+                && &s.key_inline[..wb.len()] == wb
+            {
+                if let Some(ref ans) = s.analyses {
+                    let norm_diff = s.norm_differs;
+                    let cloned = ans.clone();
+                    if way == 1 {
+                        scratch.word_cache.swap(base, base + 1);
+                        return Some((norm_diff, cloned, base));
+                    }
+                    return Some((norm_diff, cloned, idx));
+                }
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn insert_word_cache(
+        &self,
+        hash: u64,
+        word: &str,
+        norm_input: &str,
+        analyses: &SharedAnalyses,
+        scratch: &mut AnalyzerScratch,
+    ) {
+        self.ensure_word_cache(scratch);
+        let wb = word.as_bytes();
+        let base = ((hash as usize) & WORD_CACHE_MASK) * 2;
+        scratch.word_cache.swap(base, base + 1);
+        let slot = &mut scratch.word_cache[base];
+        slot.hash = hash;
+        slot.key_len = wb.len() as u8;
+        slot.key_inline[..wb.len()].copy_from_slice(wb);
+        if norm_input == word {
+            slot.norm_differs = false;
+            slot.normalized.clear();
+        } else {
+            slot.norm_differs = true;
+            slot.normalized.clear();
+            slot.normalized.push_str(norm_input);
+        }
+        slot.analyses = Some(analyses.clone());
+    }
+
+    /// Zero-string-allocation word analysis returning `SharedAnalyses` directly from the bounded 2-way cache.
+    pub fn analyze_word_analyses(
+        &self,
+        word: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> SharedAnalyses {
+        if word.is_empty() {
+            return scratch.shared_empty();
+        }
+        let cacheable =
+            dynamic.is_none_or(|d| d.items().is_empty()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+        if is_pure_lower_tr_word(word) {
+            let h = if cacheable {
+                let h = self.word_cache_hash(TokenType::Word as u8, word);
+                if let Some((_, ans, _)) = self.lookup_word_cache(h, word, scratch) {
+                    return ans;
+                }
+                h
+            } else {
+                0
+            };
+            let fake = Token {
+                content: word,
+                token_type: TokenType::Word,
+                utf8_start: 0,
+                utf8_end: word.len(),
+                utf16_start: 0,
+                utf16_end: 0,
+            };
+            let ans = self.compute_clean_token_analyses(&fake, dynamic, scratch);
+            if cacheable {
+                self.insert_word_cache(h, word, word, &ans, scratch);
+            }
+            return ans;
+        }
+        if cacheable {
+            let h = self.word_cache_hash(TAG_ANALYZE_WORD, word);
+            if let Some((_, ans, _)) = self.lookup_word_cache(h, word, scratch) {
+                return ans;
+            }
+            let wa = self.analyze_word_uncached(word, dynamic, scratch);
+            self.insert_word_cache(h, word, &wa.normalized_input, &wa.analyses, scratch);
+            return wa.analyses;
+        }
+        self.analyze_word_uncached(word, dynamic, scratch).analyses
+    }
+
     pub fn from_pack(pack: &ZmbkPack<'a>, config: MorphologyConfig) -> Result<Self, PackError> {
         let graph = LexiconGraph::from_pack(pack)?;
         let (_, fst_bytes) = pack.section_bytes(SECT_MORPH_FST)?;
@@ -75,27 +227,140 @@ impl<'a> TurkishMorphology<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> WordAnalysis {
-        let tokens = TurkishTokenizer::DEFAULT.tokenize(word);
-        if tokens.len() != 1 {
-            if tokens.len() > 1 && TurkishAlphabet::contains_apostrophe(word) && !word.contains(' ')
-            {
+        if word.is_empty() {
+            return WordAnalysis {
+                input: String::new(),
+                normalized_input: String::new(),
+                analyses: scratch.shared_empty(),
+            };
+        }
+        let cacheable =
+            dynamic.is_none_or(|d| d.items().is_empty()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+        if is_pure_lower_tr_word(word) {
+            if cacheable {
+                let h = self.word_cache_hash(TokenType::Word as u8, word);
+                if let Some((_, ans, _)) = self.lookup_word_cache(h, word, scratch) {
+                    return WordAnalysis {
+                        input: String::from(word),
+                        normalized_input: String::from(word),
+                        analyses: ans,
+                    };
+                }
+                let fake = Token {
+                    content: word,
+                    token_type: TokenType::Word,
+                    utf8_start: 0,
+                    utf8_end: word.len(),
+                    utf16_start: 0,
+                    utf16_end: 0,
+                };
+                let ans = self.compute_clean_token_analyses(&fake, dynamic, scratch);
+                self.insert_word_cache(h, word, word, &ans, scratch);
+                return WordAnalysis {
+                    input: String::from(word),
+                    normalized_input: String::from(word),
+                    analyses: ans,
+                };
+            }
+            let fake = Token {
+                content: word,
+                token_type: TokenType::Word,
+                utf8_start: 0,
+                utf8_end: word.len(),
+                utf16_start: 0,
+                utf16_end: 0,
+            };
+            let ans = self.compute_clean_token_analyses(&fake, dynamic, scratch);
+            return WordAnalysis {
+                input: String::from(word),
+                normalized_input: String::from(word),
+                analyses: ans,
+            };
+        }
+        if cacheable {
+            let h = self.word_cache_hash(TAG_ANALYZE_WORD, word);
+            if let Some((norm_diff, ans, slot_idx)) = self.lookup_word_cache(h, word, scratch) {
+                let norm = if norm_diff {
+                    scratch.word_cache[slot_idx].normalized.clone()
+                } else {
+                    String::from(word)
+                };
+                return WordAnalysis {
+                    input: String::from(word),
+                    normalized_input: norm,
+                    analyses: ans,
+                };
+            }
+            let wa = self.analyze_word_uncached(word, dynamic, scratch);
+            self.insert_word_cache(h, word, &wa.normalized_input, &wa.analyses, scratch);
+            return wa;
+        }
+        self.analyze_word_uncached(word, dynamic, scratch)
+    }
+
+    fn analyze_word_uncached(
+        &self,
+        word: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> WordAnalysis {
+        let mut tok_spans = core::mem::take(&mut scratch.tok_spans);
+        TurkishTokenizer::DEFAULT.tokenize_spans_into(word, &mut tok_spans);
+        if tok_spans.len() != 1 {
+            let multi = tok_spans.len() > 1;
+            scratch.tok_spans = tok_spans;
+            if multi && TurkishAlphabet::contains_apostrophe(word) && !word.contains(' ') {
                 let fake = Token {
                     content: word,
                     token_type: TokenType::WordAlphanumerical,
                     utf8_start: 0,
                     utf8_end: word.len(),
                     utf16_start: 0,
-                    utf16_end: word.chars().map(char::len_utf16).sum(),
+                    utf16_end: 0,
                 };
-                return self.analyze_token(&fake, dynamic, scratch);
+                return self.analyze_token_uncached(&fake, dynamic, scratch);
             }
             return WordAnalysis {
                 input: String::from(word),
                 normalized_input: String::from(word),
-                analyses: Vec::new(),
+                analyses: scratch.shared_empty(),
             };
         }
-        self.analyze_token(&tokens[0], dynamic, scratch)
+        let sp = tok_spans[0];
+        scratch.tok_spans = tok_spans;
+        let tok = Token {
+            content: &word[sp.utf8_start..sp.utf8_end],
+            token_type: sp.token_type,
+            utf8_start: sp.utf8_start,
+            utf8_end: sp.utf8_end,
+            utf16_start: sp.utf16_start,
+            utf16_end: sp.utf16_end,
+        };
+        self.analyze_token_uncached(&tok, dynamic, scratch)
+    }
+
+    #[inline]
+    fn compute_clean_token_analyses(
+        &self,
+        token: &Token<'_>,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> SharedAnalyses {
+        let word = token.content;
+        let analyzer = self.analyzer();
+        let mut result =
+            analyzer.analyze_with_search_input(word, word, false, dynamic, &[], scratch);
+        if result.is_empty() && self.config.use_unidentified_token_analyzer {
+            result = UnidentifiedTokenAnalyzer::analyze(&analyzer, token, dynamic, scratch);
+        }
+        if result.len() == 1 && result[0].is_unknown() {
+            result.clear();
+        }
+        if result.is_empty() {
+            scratch.shared_empty()
+        } else {
+            SharedAnalyses::from_vec(result)
+        }
     }
 
     pub fn analyze_token(
@@ -109,7 +374,44 @@ impl<'a> TurkishMorphology<'a> {
             return WordAnalysis {
                 input: String::new(),
                 normalized_input: String::new(),
-                analyses: Vec::new(),
+                analyses: scratch.shared_empty(),
+            };
+        }
+        let cacheable =
+            dynamic.is_none_or(|d| d.items().is_empty()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+        if cacheable {
+            let h = self.word_cache_hash(token.token_type as u8, word);
+            if let Some((norm_diff, ans, slot_idx)) = self.lookup_word_cache(h, word, scratch) {
+                let norm = if norm_diff {
+                    scratch.word_cache[slot_idx].normalized.clone()
+                } else {
+                    String::from(word)
+                };
+                return WordAnalysis {
+                    input: String::from(word),
+                    normalized_input: norm,
+                    analyses: ans,
+                };
+            }
+            let wa = self.analyze_token_uncached(token, dynamic, scratch);
+            self.insert_word_cache(h, word, &wa.normalized_input, &wa.analyses, scratch);
+            return wa;
+        }
+        self.analyze_token_uncached(token, dynamic, scratch)
+    }
+
+    fn analyze_token_uncached(
+        &self,
+        token: &Token<'_>,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> WordAnalysis {
+        let word = token.content;
+        if word.is_empty() {
+            return WordAnalysis {
+                input: String::new(),
+                normalized_input: String::new(),
+                analyses: scratch.shared_empty(),
             };
         }
 
@@ -131,29 +433,22 @@ impl<'a> TurkishMorphology<'a> {
                         ))
             });
 
-        let analyzer = self.analyzer();
         if is_simple_clean {
-            let mut result =
-                analyzer.analyze_with_search_input(word, word, false, dynamic, &[], scratch);
-            if result.is_empty() && self.config.use_unidentified_token_analyzer {
-                result = UnidentifiedTokenAnalyzer::analyze(&analyzer, token, dynamic, scratch);
-            }
-            if result.len() == 1 && result[0].is_unknown() {
-                result.clear();
-            }
+            let ans = self.compute_clean_token_analyses(token, dynamic, scratch);
             return WordAnalysis {
                 input: String::from(word),
                 normalized_input: String::from(word),
-                analyses: result,
+                analyses: ans,
             };
         }
 
+        let analyzer = self.analyzer();
         let mut raw_normalized = normalize_preserving_circumflex(word);
         if raw_normalized.is_empty() {
             return WordAnalysis {
                 input: String::new(),
                 normalized_input: String::new(),
-                analyses: Vec::new(),
+                analyses: scratch.shared_empty(),
             };
         }
 
@@ -216,11 +511,16 @@ impl<'a> TurkishMorphology<'a> {
         if result.len() == 1 && result[0].is_unknown() {
             result.clear();
         }
+        let shared = if result.is_empty() {
+            scratch.shared_empty()
+        } else {
+            SharedAnalyses::from_vec(result)
+        };
 
         WordAnalysis {
             input: String::from(word),
             normalized_input: s,
-            analyses: result,
+            analyses: shared,
         }
     }
 
@@ -231,11 +531,21 @@ impl<'a> TurkishMorphology<'a> {
         scratch: &mut AnalyzerScratch,
     ) -> Vec<WordAnalysis> {
         let normalized = normalize_quotes_hyphens_cow(sentence);
-        let tokens = TurkishTokenizer::DEFAULT.tokenize(&normalized);
-        let mut out = Vec::with_capacity(tokens.len());
-        for t in &tokens {
-            out.push(self.analyze_token(t, dynamic, scratch));
+        let mut tok_spans = core::mem::take(&mut scratch.tok_spans);
+        TurkishTokenizer::DEFAULT.tokenize_spans_into(&normalized, &mut tok_spans);
+        let mut out = Vec::with_capacity(tok_spans.len());
+        for sp in &tok_spans {
+            let tok = Token {
+                content: &normalized[sp.utf8_start..sp.utf8_end],
+                token_type: sp.token_type,
+                utf8_start: sp.utf8_start,
+                utf8_end: sp.utf8_end,
+                utf16_start: sp.utf16_start,
+                utf16_end: sp.utf16_end,
+            };
+            out.push(self.analyze_token(&tok, dynamic, scratch));
         }
+        scratch.tok_spans = tok_spans;
         out
     }
 
@@ -296,6 +606,32 @@ impl<'a> TurkishMorphology<'a> {
         }
         has_direct_common
     }
+}
+
+#[inline]
+fn is_pure_lower_tr_word(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_lowercase() {
+            i += 1;
+            continue;
+        }
+        if b >= 0x80 {
+            break;
+        }
+        return false;
+    }
+    if i == bytes.len() {
+        return true;
+    }
+    word[i..]
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || matches!(c, 'ç' | 'ğ' | 'ı' | 'ö' | 'ş' | 'ü'))
 }
 
 fn normalize_preserving_circumflex(word: &str) -> String {

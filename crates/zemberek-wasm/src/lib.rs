@@ -590,9 +590,9 @@ fn is_strict_valid_word(pipe: &mut FullPipeline<'static>, surface: &str, has_dyn
     } else {
         None
     };
-    let wa = pipe
+    let analyses = pipe
         .morph_strict
-        .analyze_word(surface, dyn_opt, &mut pipe.scratch);
+        .analyze_word_analyses(surface, dyn_opt, &mut pipe.scratch);
     let case_type = WordAnalysisSurfaceFormatter::guess_case(surface);
     let apos = if surface.contains('’') {
         Some("’")
@@ -601,7 +601,7 @@ fn is_strict_valid_word(pipe: &mut FullPipeline<'static>, surface: &str, has_dyn
     } else {
         None
     };
-    let ok = wa.analyses.iter().any(|a| {
+    let ok = analyses.iter().any(|a| {
         !a.is_unknown()
             && !a.is_runtime(&pipe.graph)
             && WordAnalysisSurfaceFormatter::can_be_formatted(a, &pipe.graph, case_type)
@@ -670,19 +670,16 @@ fn suggest_for_token(
 /// unattested-bigram edit-distance-1 typos like `"konrol"` or `"kitablar"`).
 fn append_uncovered_spell_issues(
     pipe: &mut FullPipeline<'static>,
-    paragraph: &str,
+    sent_toks: &[(zemberek_tok::SentenceSpan, Vec<zemberek_tok::SpanToken>)],
     issues: &mut Vec<SpanIssue>,
 ) {
-    if paragraph.is_empty() || !pipe.has_ending_trie {
+    if sent_toks.is_empty() || !pipe.has_ending_trie {
         return;
     }
     let has_dyn = !pipe.dynamic_trie.items().is_empty();
-    let sent_spans = TurkishSentenceExtractor::DEFAULT.extract_raw_spans(paragraph);
     let initial_len = issues.len();
 
-    for sp in sent_spans {
-        let sent_str = &paragraph[sp.utf8_start..sp.utf8_end];
-        let toks = span_tokenize(sent_str);
+    for (sp, toks) in sent_toks {
         for idx in 0..toks.len() {
             let tok = &toks[idx];
             if tok.is_immutable()
@@ -713,7 +710,7 @@ fn append_uncovered_spell_issues(
                 continue;
             }
 
-            let suggestions = suggest_for_token(pipe, &toks, idx, has_dyn);
+            let suggestions = suggest_for_token(pipe, toks, idx, has_dyn);
             if suggestions.is_empty() {
                 continue;
             }
@@ -780,11 +777,10 @@ fn repair_residual_lowercase_typos(
         } else {
             None
         };
-        let wa = pipe
+        let analyses = pipe
             .morph_informal
-            .analyze_word(&tok.surface, dyn_opt, &mut pipe.scratch);
-        if wa
-            .analyses
+            .analyze_word_analyses(&tok.surface, dyn_opt, &mut pipe.scratch);
+        if analyses
             .iter()
             .any(|a| !a.is_unknown() && !a.is_runtime(&pipe.graph))
         {
@@ -918,8 +914,9 @@ pub extern "C" fn zmbk_check_paragraph(in_len: u32, flags: u32) -> i32 {
             };
             match pipe.norm {
                 Some(ref nm) => {
-                    let mut iss = nm.check_paragraph(paragraph, dyn_opt, &mut pipe.scratch);
-                    append_uncovered_spell_issues(pipe, paragraph, &mut iss);
+                    let (mut iss, sent_toks) =
+                        nm.check_paragraph_with_tokens(paragraph, dyn_opt, &mut pipe.scratch);
+                    append_uncovered_spell_issues(pipe, &sent_toks, &mut iss);
                     iss
                 }
                 None => check_paragraph_lite(pipe, paragraph),

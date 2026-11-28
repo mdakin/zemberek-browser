@@ -4,8 +4,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use zemberek_core::{PrimaryPos, RootAttribute, SecondaryPos, TurkishAlphabet};
 use zemberek_morph::{
-    AnalysisItem, AnalyzerScratch, DynamicStemTrie, LexiconGraph, RuleBasedAnalyzer,
-    SingleAnalysis, WordGenerator,
+    AnalysisItem, AnalyzerScratch, DynamicStemTrie, LexiconGraph, MorphologyConfig,
+    RuleBasedAnalyzer, SharedAnalyses, SingleAnalysis, TurkishMorphology, WordGenerator,
 };
 use zemberek_pack::morph_fst::MorphFstView;
 use crate::candidate::{add_if_surface_absent, Candidate};
@@ -596,9 +596,9 @@ impl<'a> MorphologicalCandidateGenerator<'a> {
         ascii_query: &str,
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
-    ) -> Vec<SingleAnalysis> {
+    ) -> SharedAnalyses {
         if ascii_query.is_empty() {
-            return Vec::new();
+            return SharedAnalyses::default();
         }
         let cleaned;
         let key = if ascii_query.contains('.') {
@@ -611,11 +611,17 @@ impl<'a> MorphologicalCandidateGenerator<'a> {
         } else {
             ascii_query
         };
-        let mut res = self.ascii_informal_analyzer().analyze(key, dynamic, scratch);
-        if res.len() == 1 && res[0].is_unknown() {
-            res.clear();
-        }
-        res
+        let morph = TurkishMorphology {
+            graph: self.graph,
+            fst: self.fst,
+            config: MorphologyConfig {
+                use_informal: true,
+                ignore_diacritics: true,
+                use_unidentified_token_analyzer: false,
+            },
+        };
+        let _ = self.ascii_informal_analyzer();
+        morph.analyze_word_analyses(key, dynamic, scratch)
     }
 
     fn add_glued_clitic_candidates(

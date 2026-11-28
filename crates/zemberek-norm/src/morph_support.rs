@@ -1,4 +1,4 @@
-use alloc::collections::BTreeMap;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 use zemberek_core::{PrimaryPos, RootAttribute, SecondaryPos, TurkishAlphabet};
 use zemberek_morph::{
     AnalyzerScratch, DynamicStemTrie, InformalAnalysisConverter, LexiconGraph, MorphologyConfig,
-    RuleBasedAnalyzer, SingleAnalysis, TurkishMorphology, WordGenerator,
+    SingleAnalysis, TurkishMorphology, WordGenerator,
 };
 use zemberek_pack::clean_lm::CleanWordLmView;
 use zemberek_pack::morph_fst::MorphFstView;
@@ -17,7 +17,8 @@ use crate::types::{
     SRC_INFORMAL_MORPH,
 };
 
-const MAX_CACHE_ENTRIES: usize = 4096;
+const SUPPORT_CACHE_SETS: usize = 1024; // 2,048 2-way slots per table with inline [u8; 31] keys
+const SUPPORT_KEY_MAX: usize = 31;
 
 const NEG_VERB_ASCII_INFIXES: &[&str] = &[
     "miyor", "muyor", "mayacak", "meyecek", "micak", "micek", "mucak", "mucek",
@@ -258,12 +259,206 @@ impl MorphIdTable {
     }
 }
 
+struct TwoWayCacheSlot<V> {
+    hash: u64,
+    key_len: u8,
+    key_inline: [u8; SUPPORT_KEY_MAX],
+    val: Option<V>,
+}
+
+impl<V> Default for TwoWayCacheSlot<V> {
+    fn default() -> Self {
+        Self {
+            hash: 0,
+            key_len: 0,
+            key_inline: [0; SUPPORT_KEY_MAX],
+            val: None,
+        }
+    }
+}
+
+struct TwoWayStrCache<V, const SETS: usize> {
+    slots: Vec<TwoWayCacheSlot<V>>,
+}
+
+impl<V, const SETS: usize> Default for TwoWayStrCache<V, SETS> {
+    fn default() -> Self {
+        Self { slots: Vec::new() }
+    }
+}
+
+impl<V: Clone, const SETS: usize> TwoWayStrCache<V, SETS> {
+    #[inline]
+    fn clear(&mut self) {
+        for s in &mut self.slots {
+            s.hash = 0;
+            s.val = None;
+        }
+    }
+
+    #[inline]
+    fn hash_str(key: &str) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in key.as_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h ^= h >> 32;
+        if h == 0 { 1 } else { h }
+    }
+
+    #[inline]
+    fn get(&mut self, key: &str, hash: u64) -> Option<V> {
+        if self.slots.len() != SETS * 2 {
+            return None;
+        }
+        let kb = key.as_bytes();
+        let base = ((hash as usize) & (SETS - 1)) * 2;
+        for way in 0..2 {
+            let idx = base + way;
+            let s = &self.slots[idx];
+            if s.hash == hash && (s.key_len as usize) == kb.len() && &s.key_inline[..kb.len()] == kb
+            {
+                if let Some(ref v) = s.val {
+                    let out = v.clone();
+                    if way == 1 {
+                        self.slots.swap(base, base + 1);
+                    }
+                    return Some(out);
+                }
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn insert(&mut self, key: &str, hash: u64, val: V) {
+        let kb = key.as_bytes();
+        if kb.len() > SUPPORT_KEY_MAX {
+            return;
+        }
+        if self.slots.len() != SETS * 2 {
+            self.slots.resize_with(SETS * 2, TwoWayCacheSlot::default);
+        }
+        let base = ((hash as usize) & (SETS - 1)) * 2;
+        self.slots.swap(base, base + 1);
+        let s = &mut self.slots[base];
+        s.hash = hash;
+        s.key_len = kb.len() as u8;
+        s.key_inline[..kb.len()].copy_from_slice(kb);
+        s.val = Some(val);
+    }
+}
+
 #[derive(Default)]
 struct SupportCaches {
-    summary: BTreeMap<String, MorphSummary>,
-    realize_word: BTreeMap<String, Option<String>>,
-    morph_realize: BTreeMap<String, Vec<CachedMorphItem>>,
-    question_vowel: BTreeMap<String, char>,
+    summary: TwoWayStrCache<MorphSummary, SUPPORT_CACHE_SETS>,
+    realize_word: TwoWayStrCache<Option<Rc<str>>, SUPPORT_CACHE_SETS>,
+    morph_realize: TwoWayStrCache<Rc<[CachedMorphItem]>, 512>,
+    question_vowel: TwoWayStrCache<char, 512>,
+}
+
+#[derive(Clone, Copy)]
+struct SuffixChainFilter {
+    char_mask: u32,
+    start_char_mask: u32,
+    end_char_mask: u32,
+    next_mask: [u32; 32],
+}
+
+impl SuffixChainFilter {
+    fn from_fst(fst: &MorphFstView<'_>) -> Self {
+        let mut char_mask = 0u32;
+        let mut start_mask = 0u32;
+        let mut end_mask = 0u32;
+        let mut next_mask = [0u32; 32];
+        let limit = fst.header.surf_count as usize;
+        for sid in 1..limit {
+            let s = fst.surface_str(sid as u16);
+            if s.is_empty() {
+                continue;
+            }
+            let mut prev_idx: Option<usize> = None;
+            let mut first = true;
+            for ch in s.chars() {
+                let idx = fold_suffix_char_idx(ch);
+                char_mask |= 1u32 << idx;
+                if first {
+                    start_mask |= 1u32 << idx;
+                    first = false;
+                }
+                if let Some(p) = prev_idx {
+                    next_mask[p] |= 1u32 << idx;
+                }
+                prev_idx = Some(idx);
+            }
+            if let Some(last) = prev_idx {
+                end_mask |= 1u32 << last;
+            }
+        }
+        for (e, nm) in next_mask.iter_mut().enumerate() {
+            if (end_mask & (1u32 << e)) != 0 {
+                *nm |= start_mask;
+            }
+        }
+        Self {
+            char_mask,
+            start_char_mask: start_mask,
+            end_char_mask: end_mask,
+            next_mask,
+        }
+    }
+
+    #[inline]
+    fn can_cover_tail(&self, t1_lower: &str, t2_lower: &str) -> bool {
+        let mut prev_idx: Option<usize> = None;
+        for ch in t2_lower.chars() {
+            let idx = fold_suffix_char_idx(ch);
+            if (self.char_mask & (1u32 << idx)) == 0 {
+                return false;
+            }
+            if let Some(p) = prev_idx {
+                if (self.next_mask[p] & (1u32 << idx)) == 0 {
+                    return false;
+                }
+            } else if (self.start_char_mask & (1u32 << idx)) == 0 {
+                // `idx` cannot start a new suffix; it can only continue an open suffix across `t1 -> t2`!
+                let Some(t1_last) = t1_lower.chars().next_back() else {
+                    return false;
+                };
+                let p = fold_suffix_char_idx(t1_last);
+                if (self.char_mask & (1u32 << p)) == 0 || (self.next_mask[p] & (1u32 << idx)) == 0
+                {
+                    return false;
+                }
+            }
+            prev_idx = Some(idx);
+        }
+        match prev_idx {
+            Some(last) => (self.end_char_mask & (1u32 << last)) != 0,
+            None => false,
+        }
+    }
+}
+
+#[inline]
+fn fold_suffix_char_idx(c: char) -> usize {
+    let folded = match c {
+        'ç' | 'Ç' => b'c',
+        'ğ' | 'Ğ' => b'g',
+        'ı' | 'İ' | 'I' => b'i',
+        'ö' | 'Ö' => b'o',
+        'ş' | 'Ş' => b's',
+        'ü' | 'Ü' => b'u',
+        'A'..='Z' => (c as u8) + 32,
+        _ if (c as u32) < 0x80 => c as u8,
+        _ => 0,
+    };
+    if folded.is_ascii_lowercase() {
+        (folded - b'a') as usize
+    } else {
+        31 // "other" bucket so any exotic punctuation/char in FST stays conservatively allowed
+    }
 }
 
 /// Exact zero-copy port of `zemberek.normalization.v2.LatticeMorphologySupport`.
@@ -275,6 +470,7 @@ pub struct LatticeMorphSupport<'a> {
     informal_converter: InformalAnalysisConverter<'a>,
     clean_lm: CleanWordLmView<'a>,
     ids: MorphIdTable,
+    suffix_filter: SuffixChainFilter,
     caches: RefCell<SupportCaches>,
 }
 
@@ -318,6 +514,7 @@ impl<'a> LatticeMorphSupport<'a> {
         };
         let informal_converter = InformalAnalysisConverter::new(graph, fst);
         let ids = MorphIdTable::from_fst(&fst);
+        let suffix_filter = SuffixChainFilter::from_fst(&fst);
 
         Self {
             strict_morph,
@@ -327,6 +524,7 @@ impl<'a> LatticeMorphSupport<'a> {
             informal_converter,
             clean_lm,
             ids,
+            suffix_filter,
             caches: RefCell::new(SupportCaches::default()),
         }
     }
@@ -350,18 +548,22 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> MorphSummary {
-        if dynamic.is_none() {
-            if let Some(&cached) = self.caches.borrow().summary.get(word_lower) {
+        let can_cache = dynamic.is_none() && word_lower.len() <= SUPPORT_KEY_MAX;
+        let h = if can_cache {
+            let h = TwoWayStrCache::<MorphSummary, SUPPORT_CACHE_SETS>::hash_str(word_lower);
+            if let Some(cached) = self.caches.borrow_mut().summary.get(word_lower, h) {
                 return cached;
             }
-        }
+            h
+        } else {
+            0
+        };
         let computed = self.compute_morph_summary(word_lower, dynamic, scratch);
-        if dynamic.is_none() {
-            let mut c = self.caches.borrow_mut();
-            if c.summary.len() >= MAX_CACHE_ENTRIES {
-                c.summary.clear();
-            }
-            c.summary.insert(String::from(word_lower), computed);
+        if can_cache {
+            self.caches
+                .borrow_mut()
+                .summary
+                .insert(word_lower, h, computed);
         }
         computed
     }
@@ -383,7 +585,7 @@ impl<'a> LatticeMorphSupport<'a> {
         };
         let has_apos = matches!(ap_opt, Some(ap) if ap > 0);
 
-        let wa = self.strict_morph.analyze_word(query, dynamic, scratch);
+        let analyses = self.strict_morph.analyze_word_analyses(query, dynamic, scratch);
         let graph = &self.strict_morph.graph;
         let fst = &self.strict_morph.fst;
 
@@ -395,7 +597,7 @@ impl<'a> LatticeMorphSupport<'a> {
         let mut seen_vulgar = false;
         let mut seen_clean_lexical = false;
 
-        for a in &wa.analyses {
+        for a in &analyses {
             if a.is_unknown() {
                 continue;
             }
@@ -513,10 +715,17 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> bool {
-        !word_lower.is_empty()
-            && self
-                .summarize_morph(word_lower, dynamic, scratch)
-                .is_vulgar_only
+        if word_lower.is_empty() {
+            return false;
+        }
+        if dynamic.is_none()
+            && !word_lower.contains('\'')
+            && !self.strict_morph.graph.has_vulgar_stem_prefix(word_lower)
+        {
+            return false;
+        }
+        self.summarize_morph(word_lower, dynamic, scratch)
+            .is_vulgar_only
     }
 
     pub fn contains_vulgar_word(
@@ -539,10 +748,12 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> bool {
-        let wa = self.strict_morph.analyze_word(word_lower, dynamic, scratch);
+        let analyses = self
+            .strict_morph
+            .analyze_word_analyses(word_lower, dynamic, scratch);
         let graph = &self.strict_morph.graph;
         let mut has_prop = false;
-        for a in &wa.analyses {
+        for a in &analyses {
             if !a.is_known_lexical(graph) {
                 continue;
             }
@@ -564,10 +775,12 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> bool {
-        let wa = self.strict_morph.analyze_word(word_lower, dynamic, scratch);
+        let analyses = self
+            .strict_morph
+            .analyze_word_analyses(word_lower, dynamic, scratch);
         let graph = &self.strict_morph.graph;
         let mut has_bare_verb = false;
-        for a in &wa.analyses {
+        for a in &analyses {
             if !a.is_known_lexical(graph) {
                 continue;
             }
@@ -586,11 +799,11 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> bool {
-        let wa = self
+        let analyses = self
             .informal_ascii_morph
-            .analyze_word(stem_lower, dynamic, scratch);
+            .analyze_word_analyses(stem_lower, dynamic, scratch);
         let graph = &self.strict_morph.graph;
-        wa.analyses.iter().any(|a| {
+        analyses.iter().any(|a| {
             a.is_known_lexical(graph)
                 && a.item.primary_pos(graph) == PrimaryPos::Verb
                 && !analysis_has_ending(a)
@@ -603,9 +816,11 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> bool {
-        let wa = self.strict_morph.analyze_word(word_lower, dynamic, scratch);
+        let analyses = self
+            .strict_morph
+            .analyze_word_analyses(word_lower, dynamic, scratch);
         let graph = &self.strict_morph.graph;
-        wa.analyses.iter().any(|a| {
+        analyses.iter().any(|a| {
             a.is_known_lexical(graph)
                 && !analysis_has_ending(a)
                 && a.item.secondary_pos(graph) == SecondaryPos::Abbreviation
@@ -648,19 +863,24 @@ impl<'a> LatticeMorphSupport<'a> {
         low: &str,
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
-    ) -> Vec<CachedMorphItem> {
-        if dynamic.is_none() {
-            if let Some(cached) = self.caches.borrow().morph_realize.get(low) {
-                return cached.clone();
+    ) -> Rc<[CachedMorphItem]> {
+        let can_cache = dynamic.is_none() && low.len() <= SUPPORT_KEY_MAX;
+        let h = if can_cache {
+            let h = TwoWayStrCache::<Rc<[CachedMorphItem]>, 512>::hash_str(low);
+            if let Some(cached) = self.caches.borrow_mut().morph_realize.get(low, h) {
+                return cached;
             }
-        }
-        let items = self.compute_morph_realizations(low, dynamic, scratch);
-        if dynamic.is_none() {
-            let mut c = self.caches.borrow_mut();
-            if c.morph_realize.len() >= MAX_CACHE_ENTRIES {
-                c.morph_realize.clear();
-            }
-            c.morph_realize.insert(String::from(low), items.clone());
+            h
+        } else {
+            0
+        };
+        let items: Rc<[CachedMorphItem]> =
+            Rc::from(self.compute_morph_realizations(low, dynamic, scratch));
+        if can_cache {
+            self.caches
+                .borrow_mut()
+                .morph_realize
+                .insert(low, h, Rc::clone(&items));
         }
         items
     }
@@ -736,6 +956,49 @@ impl<'a> LatticeMorphSupport<'a> {
         out
     }
 
+    /// Fast check before allocating `t1_low + t2_low`: if `t2` can be covered by suffix bigrams, returns `Some(true)`;
+    /// if `t1_chars >= max_stem_char_len` (so no stem can cross `t1`), returns `Some(false)` with 0 allocations;
+    /// otherwise returns `None` so caller checks `has_ascii_stem_longer_than` on `concat_raw`.
+    #[inline]
+    pub fn quick_concat_gate(
+        &self,
+        t1_lower: &str,
+        t1_chars: usize,
+        t2_lower: &str,
+        dynamic: Option<&DynamicStemTrie>,
+    ) -> Option<bool> {
+        if self.suffix_filter.can_cover_tail(t1_lower, t2_lower) {
+            return Some(true);
+        }
+        let max_dyn = dynamic
+            .map_or(0, |d| d.stems().keys().map(|k| k.chars().count()).max().unwrap_or(0));
+        let max_len = self.strict_morph.graph.stem_trie.max_stem_char_len().max(max_dyn);
+        if t1_chars >= max_len {
+            return Some(false);
+        }
+        None
+    }
+
+    /// Exact fast reject for 2-token concatenation `concat_raw = t1_low + t2_low`:
+    /// returns `false` only when it is mathematically impossible for `concat_raw` to parse as a
+    /// single word in `strict`, `exact_informal`, or `informal_ascii` modes.
+    #[inline]
+    pub fn can_possibly_parse_concat(
+        &self,
+        concat_raw: &str,
+        t1_lower: &str,
+        t1_chars: usize,
+        t2_lower: &str,
+        dynamic: Option<&DynamicStemTrie>,
+    ) -> bool {
+        if self.suffix_filter.can_cover_tail(t1_lower, t2_lower) {
+            return true;
+        }
+        self.strict_morph
+            .graph
+            .has_ascii_stem_longer_than(concat_raw, t1_chars, dynamic)
+    }
+
     pub fn realize_valid_word_or_null(
         &self,
         candidate_lower: &str,
@@ -745,19 +1008,23 @@ impl<'a> LatticeMorphSupport<'a> {
         if candidate_lower.is_empty() {
             return None;
         }
-        if dynamic.is_none() {
-            if let Some(cached) = self.caches.borrow().realize_word.get(candidate_lower) {
-                return cached.clone();
+        let can_cache = dynamic.is_none() && candidate_lower.len() <= SUPPORT_KEY_MAX;
+        let h = if can_cache {
+            let h = TwoWayStrCache::<Option<Rc<str>>, SUPPORT_CACHE_SETS>::hash_str(candidate_lower);
+            if let Some(cached) = self.caches.borrow_mut().realize_word.get(candidate_lower, h) {
+                return cached.map(|s| String::from(&*s));
             }
-        }
+            h
+        } else {
+            0
+        };
         let computed = self.compute_realize_valid_word_or_null(candidate_lower, dynamic, scratch);
-        if dynamic.is_none() {
-            let mut c = self.caches.borrow_mut();
-            if c.realize_word.len() >= MAX_CACHE_ENTRIES {
-                c.realize_word.clear();
-            }
-            c.realize_word
-                .insert(String::from(candidate_lower), computed.clone());
+        if can_cache {
+            let rc_opt = computed.as_deref().map(Rc::<str>::from);
+            self.caches
+                .borrow_mut()
+                .realize_word
+                .insert(candidate_lower, h, rc_opt);
         }
         computed
     }
@@ -827,13 +1094,13 @@ impl<'a> LatticeMorphSupport<'a> {
         scratch: &mut AnalyzerScratch,
     ) -> Vec<String> {
         let mut out = Vec::with_capacity(limit.min(4));
-        let wa = self
+        let analyses = self
             .exact_informal_morph
-            .analyze_word(query, dynamic, scratch);
+            .analyze_word_analyses(query, dynamic, scratch);
         let graph = &self.strict_morph.graph;
         let fst = &self.strict_morph.fst;
 
-        for a in &wa.analyses {
+        for a in &analyses {
             if !a.is_known_lexical(graph)
                 || !a.contains_informal_morpheme(fst)
                 || is_ext_interjection(a, graph)
@@ -863,14 +1130,14 @@ impl<'a> LatticeMorphSupport<'a> {
     ) where
         F: FnMut(&SingleAnalysis, &str, bool),
     {
-        let wa = self
+        let analyses = self
             .informal_ascii_morph
-            .analyze_word(query, dynamic, scratch);
+            .analyze_word_analyses(query, dynamic, scratch);
         let graph = &self.strict_morph.graph;
         let fst = &self.strict_morph.fst;
         let mut morph_ids = Vec::with_capacity(16);
 
-        for a in &wa.analyses {
+        for a in &analyses {
             if !a.is_known_lexical(graph) || is_ext_interjection(a, graph) || a.is_vulgar(graph) {
                 continue;
             }
@@ -919,19 +1186,22 @@ impl<'a> LatticeMorphSupport<'a> {
             }
             return vowel_to_question_high_vowel(last_turkish_vowel(suf));
         }
-        if dynamic.is_none() {
-            if let Some(&cached) = self.caches.borrow().question_vowel.get(prev_word_lower) {
+        let can_cache = dynamic.is_none() && prev_word_lower.len() <= SUPPORT_KEY_MAX;
+        let h = if can_cache {
+            let h = TwoWayStrCache::<char, 512>::hash_str(prev_word_lower);
+            if let Some(cached) = self.caches.borrow_mut().question_vowel.get(prev_word_lower, h) {
                 return cached;
             }
-        }
+            h
+        } else {
+            0
+        };
         let computed = self.compute_expected_question_vowel(prev_word_lower, dynamic, scratch);
-        if dynamic.is_none() {
-            let mut c = self.caches.borrow_mut();
-            if c.question_vowel.len() >= MAX_CACHE_ENTRIES {
-                c.question_vowel.clear();
-            }
-            c.question_vowel
-                .insert(String::from(prev_word_lower), computed);
+        if can_cache {
+            self.caches
+                .borrow_mut()
+                .question_vowel
+                .insert(prev_word_lower, h, computed);
         }
         computed
     }
@@ -942,14 +1212,14 @@ impl<'a> LatticeMorphSupport<'a> {
         dynamic: Option<&DynamicStemTrie>,
         scratch: &mut AnalyzerScratch,
     ) -> char {
-        let wa = self
+        let analyses = self
             .strict_morph
-            .analyze_word(prev_word_lower, dynamic, scratch);
+            .analyze_word_analyses(prev_word_lower, dynamic, scratch);
         let graph = &self.strict_morph.graph;
         let mut has_inverse = false;
         let mut has_normal = false;
 
-        for a in &wa.analyses {
+        for a in &analyses {
             let attrs = a.item.root_attrs(graph);
             if !is_regular_word(a, graph)
                 || attrs.contains(RootAttribute::LocaleEn)
@@ -1157,6 +1427,3 @@ pub fn strips_explicit_stem_diacritic(src_lower: &str, cand_surface: &str) -> bo
             take_first_chars(&cl, n),
         )
 }
-
-#[allow(dead_code)]
-fn _keep_rba(_: RuleBasedAnalyzer<'_>) {}
