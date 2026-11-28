@@ -365,7 +365,7 @@ pub unsafe extern "C" fn zmbk_init(ptr: *const u8, len: usize, verify_crc: u32) 
             &pack,
             MorphologyConfig {
                 use_informal: true,
-                ignore_diacritics: true,
+                ignore_diacritics: false,
                 use_unidentified_token_analyzer: true,
             },
         ) {
@@ -1142,9 +1142,19 @@ pub extern "C" fn zmbk_analyze_disambiguate(in_len: u32) -> i32 {
         } else {
             Some(&pipe.dynamic_trie)
         };
-        let was = pipe
-            .morph_informal
+        let mut was = pipe
+            .morph_strict
             .analyze_sentence(sentence, dyn_opt, &mut pipe.scratch);
+        for wa in &mut was {
+            if wa.analyses.iter().all(|a| a.is_unknown()) {
+                let inf_wa =
+                    pipe.morph_informal
+                        .analyze_word(&wa.input, dyn_opt, &mut pipe.scratch);
+                if inf_wa.analyses.iter().any(|a| !a.is_unknown()) {
+                    *wa = inf_wa;
+                }
+            }
+        }
         let chosen_indices = if let Some((ref dis, ref mut dscratch)) = pipe.disambig {
             dis.best_indices(&pipe.morph_informal, &was, DecodeMode::Viterbi, dscratch)
                 .0
