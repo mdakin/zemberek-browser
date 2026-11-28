@@ -79,7 +79,30 @@ Every unique word was partitioned into **List 1 (Zemberek-Solved: `1,606,823` ty
 
 ---
 
-## 5. Testing Locally in Google Chrome (Linux / macOS / Windows)
+## 5. Memory & RSS Footprint Analysis (`mmap` vs. `AffixMgr` C++ Heap)
+
+Full root-cause investigation, Pareto trade-off sweep, and `204.8M`-token parity tables are documented in [`RSS_OPTIMIZATION_REPORT.md`](https://github.com/mdakin/zemberek-browser/blob/main/hunspell-tr/RSS_OPTIMIZATION_REPORT.md).
+
+### Why Initial 2-Fold Builds Had Higher Heap RSS — and How `tr-TR-5-0.bdic` Eliminated It Losslessly
+
+Chromium's `HUNSPELL_CHROME_CLIENT` (`bdict_reader.cc` + `hashmgr.cxx` + `affixmgr.cxx`) treats stems and suffix rules asymmetrically:
+1. **`.dic` Stems Cost `0 Bytes` of C++ Heap (`Shared_Clean` `mmap`):** All `.bdic` stem-trie pages stay in read-only `mmap` shared across Chrome renderer processes; `EmptyHentryCache()` clears transient `hentry` lookups before every `spell()`/`suggest()` call (`0 B` steady-state heap). Because `bdict_tool` runs `InspectBDict()` before sampling `rss_before`, its RSS delta measures **only** `Hunspell`'s private C++ heap and omits `-7.03 MiB` of `mmap` savings over `tr-TR-4-0.bdic`.
+2. **`.aff` `SFX` Rules Cost `240 Bytes/Rule` of Per-Renderer Private Heap:** Every `SFX` rule is eagerly parsed into `new SfxEntry` (`224 B` object + `16 B` glibc chunk header = `240 B` in `Private_Dirty` RAM, counting toward `Memory.Renderer.PrivateMemoryFootprint`).
+3. **Three Lossless Compiler Passes (`Stage 4.0` + `Stage 4B` + `Stage 4C`):** Our initial `2.85 MB` build emitted `90,088` `SfxEntry` rules (`+21.44 MiB` heap RSS delta) because `max_shared_for_ublock = 7` froze `70.9%` (`63,872`) duplicate rules and `27,057` rules served `<= 5` stems. Deduplicating `76` Layer-2 blocks (`Stage 4.0`), lifting Stage-4B greedy biclique sharing to `<= 56` flags (`1,199` Layer-1 blocks, `max homonyms = 16 <= 32`), and inlining `164` residual blocks serving `<= 5` lowercase stems (`4,933` rules) into the zero-heap `.bdic` stem trie (`Stage 4C`) cut `SfxEntry` objects by **`60.5%`** (`90,088` -> **`35,602`**), cut `Hunspell` heap RSS delta by **`58.8%`** (`+21.44 MiB` -> **`+8.84 MiB`**), cut total single-process RSS to **`11.05 MiB` (`34.8%` lower than Legacy `16.96 MiB`)**, sped up init **`8.3x`** (`488.2 ms` -> **`59.1 ms`**) and `spell()` **`4.45x`**, and boosted `TRSpell10` Top-1 by **`+3.66 pp`** (`66.07%` -> **`69.73%`**) with **`0.00%` accuracy loss** across `2,172,106` unique words.
+
+| `/proc/self/smaps_rollup` & `mallinfo2` Metric | Legacy 2008 `tr-TR-4-0.bdic` (`9.64 MB`) | Initial 2-Fold Capped (`2.85 MB`) | **Final `tr-TR-5-0.bdic` (`2.27 MB`)** | Net Change (Final vs. `2.85 MB` / Legacy) |
+| :--- | ---: | ---: | ---: | :--- |
+| **Faulted `.bdic` `mmap` (`Shared_Clean`)** | `+9.45 MiB` (`9.64 MB`) | `+2.95 MiB` (`2.85 MB`) | **`+2.42 MiB` (`2.27 MB`)** | **`-18.0%` vs. `2.85 MB` / `-74.4%` vs. Legacy** |
+| **`SfxEntry` Heap Objects (`240 B/rule`)** | `20,000` (`4.58 MiB`) | `90,088` (`20.62 MiB`) | **`35,602` (`8.15 MiB`)** | **`-60.5%` rules (`-12.47 MiB` `SfxEntry` heap)** |
+| **`HashMgr::aliasf` (`AF` Flag Arena)** | `21,826` AFs (`~2.80 MiB`, pre-arena `+13.3 MiB`) | `1,229` AFs (`~0.03 MiB`) | **`3,069` AFs (`~0.09 MiB`)** | **`-96.8%` `AF` arena vs. Legacy** |
+| **`mallinfo2().uordblks` Allocated Heap** | `+7.43 MiB` | `+20.99 MiB` | **`+8.47 MiB`** | **`-59.6%` live heap (`+0.01 MiB` after 50k `spell()`)** |
+| **Per-Renderer Anonymous Heap (`dAnon` / PMF)** | `+7.26 MiB` | `+20.90 MiB` | **`+8.37 MiB`** | **`-60.0%` per-renderer PMF vs. `2.85 MB`** |
+| **`bdict_tool` Init Heap RSS Delta** | `+7.74 MiB` *(`+13.3 MiB` historical)* | `+21.44 MiB` (`+21,952 KiB`) | **`+8.84 MiB` (`+9,052 KiB`)** | **`-58.8%` (`-12.60 MiB`)** |
+| **Total Single-Process RSS (`mmap` + Heap)** | `16.96 MiB` *(`22.5 MiB` historical)* | `24.14 MiB` | **`11.05 MiB`** | **`-54.2%` vs. `2.85 MB` & `-34.8%` < Legacy** |
+
+---
+
+## 6. Testing Locally in Google Chrome (Linux / macOS / Windows)
 
 Stock Google Chrome (prior to landing the `-4-0` -> `-5-0` version bump in Chromium's `components/spellcheck/common/spellcheck_common.cc`) looks up `tr-TR-4-0.bdic` in Chrome's `Dictionaries` directory. When `tr-TR-4-0.bdic` already exists locally and passes `BDict::Verify()` MD5 validation, Chrome `mmap`s it directly and **does not** overwrite it from Google's CDN.
 
@@ -97,7 +120,7 @@ Stock Google Chrome (prior to landing the `-4-0` -> `-5-0` version bump in Chrom
 
 ---
 
-## 6. Upstream Chromium Integration Checklist (When Ready)
+## 7. Upstream Chromium Integration Checklist (When Ready)
 
 1. **`chromium/deps/hunspell_dictionaries.git`:**
    - Add `tr-TR-5-0.bdic`, `tr-TR.aff`, `tr-TR.dic`, `README_tr.txt`, and update `README.chromium` (Apache 2.0 license, upstream Zemberek-NLP generator reference).

@@ -10,7 +10,7 @@ Browser extensions, zero-copy Rust + WebAssembly Turkish NLP engine, and modern 
   - Guides: [`extension-mv3/KURULUM.md`](extension-mv3/KURULUM.md) | [`extension-mv3/CHROMEWEBSTORE.md`](extension-mv3/CHROMEWEBSTORE.md) | [`PRIVACY.md`](PRIVACY.md)
 - **[`hunspell-tr/`](hunspell-tr/) — Modern Chromium & Hunspell Turkish Dictionary (`tr-TR-5-0.bdic`):**
   - Compiles Zemberek's 2026 lexicon and morphotactics into standard Hunspell (`tr-TR.aff`, `tr-TR.dic`) and Chromium BDict (`tr-TR-5-0.bdic`, `2.27 MB` — `76.4%` smaller & `34.8%` lower total RSS than Legacy `tr-TR-4-0.bdic`, `59 ms` init, `+8.8 MiB` heap RSS), verified bit-exact with Chromium `convert_dict` and live headless Chrome.
-  - Design & benchmarks: [`hunspell-tr/IMPLEMENTATION_PLAN.md`](hunspell-tr/IMPLEMENTATION_PLAN.md)
+  - Design, benchmarks & RSS analysis: [`hunspell-tr/IMPLEMENTATION_PLAN.md`](hunspell-tr/IMPLEMENTATION_PLAN.md) | [`hunspell-tr/RSS_OPTIMIZATION_REPORT.md`](hunspell-tr/RSS_OPTIMIZATION_REPORT.md)
 - **[`crates/`](crates/) — Zero-Dependency `#![no_std]` Rust + WebAssembly Engine:**
   - `zemberek-pack`: 64-byte-aligned zero-copy `.zmbk` container, `MultiLevelMphf`, `CleanWordLm`, `StemTrie`, `EndingTrie`, and front-coded CSR tables.
   - `zemberek-core` & `zemberek-tok`: Turkish phonology, numerals, pronunciation guesser, and DFA tokenizer / sentence extractor with dual UTF-8 + UTF-16 spans.
