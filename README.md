@@ -61,12 +61,6 @@ cd hunspell-tr
 
 ---
 
-## Documentation
-
-- **Chrome Extension:** [Install & Usage Guide (TR)](extension-mv3/KURULUM.md) · [Store Listing](extension-mv3/CHROMEWEBSTORE.md) · [Web Store Submission Guide](extension-mv3/CHROME_WEB_STORE_SUBMISSION_GUIDE.md) · [Performance & Memory Report](extension-mv3/PERFORMANCE_AND_MEMORY_REPORT.md) · [Privacy Policy](PRIVACY.md)
-- **Hunspell Dictionary:** [Design & Evaluation](hunspell-tr/IMPLEMENTATION_PLAN.md) · [Memory, RSS & Corpus Report](hunspell-tr/RSS_OPTIMIZATION_REPORT.md)
-- **Rust / Wasm Engine:** [Architecture & Parity Plan](IMPLEMENTATION_PLAN.md)
-
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). Upstream Chromium dictionary utilities under [`hunspell-tr/chromium-tools/upstream/`](hunspell-tr/chromium-tools/upstream/) retain their respective Chromium BSD and Hunspell licenses.
