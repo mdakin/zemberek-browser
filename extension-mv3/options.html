@@ -29,6 +29,12 @@
         --md-outline-dark: #8e918f;
         --md-outline-variant-light: #c4c7c5;
         --md-outline-variant-dark: #444746;
+        --md-hover-primary-light: rgba(11, 87, 208, 0.08);
+        --md-hover-primary-dark: rgba(168, 199, 250, 0.10);
+        --md-active-primary-light: rgba(11, 87, 208, 0.14);
+        --md-active-primary-dark: rgba(168, 199, 250, 0.16);
+        --md-hover-neutral-light: rgba(31, 31, 31, 0.08);
+        --md-hover-neutral-dark: rgba(227, 227, 227, 0.08);
 
         --md-surface: var(--md-surface-light);
         --md-surface-low: var(--md-surface-low-light);
@@ -41,6 +47,9 @@
         --md-on-primary-container: var(--md-on-primary-container-light);
         --md-outline: var(--md-outline-light);
         --md-outline-variant: var(--md-outline-variant-light);
+        --md-hover-primary: var(--md-hover-primary-light);
+        --md-active-primary: var(--md-active-primary-light);
+        --md-hover-neutral: var(--md-hover-neutral-light);
       }
 
       @media (prefers-color-scheme: dark) {
@@ -56,6 +65,9 @@
           --md-on-primary-container: var(--md-on-primary-container-dark);
           --md-outline: var(--md-outline-dark);
           --md-outline-variant: var(--md-outline-variant-dark);
+          --md-hover-primary: var(--md-hover-primary-dark);
+          --md-active-primary: var(--md-active-primary-dark);
+          --md-hover-neutral: var(--md-hover-neutral-dark);
         }
       }
 
@@ -72,6 +84,9 @@
           --md-on-primary-container: light-dark(var(--md-on-primary-container-light), var(--md-on-primary-container-dark));
           --md-outline: light-dark(var(--md-outline-light), var(--md-outline-dark));
           --md-outline-variant: light-dark(var(--md-outline-variant-light), var(--md-outline-variant-dark));
+          --md-hover-primary: light-dark(var(--md-hover-primary-light), var(--md-hover-primary-dark));
+          --md-active-primary: light-dark(var(--md-active-primary-light), var(--md-active-primary-dark));
+          --md-hover-neutral: light-dark(var(--md-hover-neutral-light), var(--md-hover-neutral-dark));
         }
       }
 
@@ -142,7 +157,8 @@
         color: var(--md-on-surface-variant);
       }
 
-      select {
+      select,
+      input[type="text"] {
         background-color: var(--md-surface);
         color: var(--md-on-surface);
         border: 1px solid var(--md-outline);
@@ -151,17 +167,113 @@
         min-block-size: 38px;
         font-family: inherit;
         font-size: 13px;
+        box-sizing: border-box;
         transition: border-color 120ms ease;
       }
 
-      select:hover {
+      input[type="text"]::placeholder {
+        color: var(--md-on-surface-variant);
+        opacity: 0.8;
+      }
+
+      select:hover,
+      input[type="text"]:hover {
         border-color: var(--md-on-surface);
       }
 
-      select:focus-visible {
+      select:focus-visible,
+      input[type="text"]:focus-visible {
         border-color: var(--md-primary);
         outline: 2px solid var(--md-primary);
         outline-offset: -1px;
+      }
+
+      button {
+        appearance: none;
+        border: 1px solid var(--md-outline);
+        background: var(--md-surface);
+        color: var(--md-primary);
+        border-radius: 9999px;
+        padding: 0 16px;
+        min-block-size: 38px;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 120ms ease;
+      }
+
+      button:hover {
+        background: var(--md-hover-primary);
+      }
+
+      button:active {
+        background: var(--md-active-primary);
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+      }
+
+      .dict-input-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 2px;
+      }
+
+      .dict-input-row input {
+        flex: 1;
+      }
+
+      .dict-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+        max-height: 112px;
+        overflow-y: auto;
+      }
+
+      .dict-chips:empty {
+        display: none;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: var(--md-surface);
+        border: 1px solid var(--md-outline-variant);
+        border-radius: 8px;
+        padding: 2px 4px 2px 10px;
+        min-block-size: 28px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--md-on-surface);
+      }
+
+      .chip button {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        inline-size: 20px;
+        min-inline-size: 20px;
+        min-block-size: 20px;
+        border-radius: 9999px;
+        color: var(--md-on-surface-variant);
+        font-size: 14px;
+        line-height: 1;
+      }
+
+      .chip button:hover {
+        background: var(--md-hover-neutral);
+        color: var(--md-on-surface);
       }
 
       .switch-row {
@@ -239,6 +351,8 @@
 
       @media (prefers-reduced-motion: reduce) {
         select,
+        input[type="text"],
+        button,
         .md-switch,
         .md-switch::before {
           transition: none;
@@ -300,6 +414,18 @@
         <span>Zemberek aktifken tarayıcının çakışan yazım çizgilerini gizle</span>
         <input id="opt-suppress-native" class="md-switch" type="checkbox" role="switch" checked />
       </label>
+    </div>
+
+    <div class="group">
+      <div class="field">
+        <label class="field-label" for="dict-word-input">Özel Sözlük</label>
+        <span class="field-hint">Eklediğiniz özel isim ve terimler tüm Türkçe çekim ekleriyle birlikte tanınır.</span>
+        <div class="dict-input-row">
+          <input id="dict-word-input" type="text" placeholder="Örn: Gökbörü, kankitap…" />
+          <button id="btn-add-word" type="button">Ekle</button>
+        </div>
+        <div id="dict-chips" class="dict-chips"></div>
+      </div>
     </div>
 
     <div id="opt-status" class="saved-status" role="status"></div>

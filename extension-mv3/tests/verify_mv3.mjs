@@ -712,7 +712,10 @@ async function runRealChromiumE2E() {
           const normStyle = getComputedStyle(normBtn);
           const deascStyle = getComputedStyle(deascBtn);
           return {
-            hasRemovedControls: !document.getElementById("profile-select") && !document.getElementById("circumflex-select"),
+            hasRemovedControls:
+              !document.getElementById("profile-select") &&
+              !document.getElementById("circumflex-select") &&
+              !document.getElementById("dict-word-input"),
             hasRemovedStats: !document.getElementById("worker-stats") && !document.body.textContent.includes("MiB"),
             normText: normBtn.textContent.trim(),
             deascText: deascBtn.textContent.trim(),
@@ -726,7 +729,7 @@ async function runRealChromiumE2E() {
         })()`
       );
     }, 10000);
-    assert.equal(popupUiCheck.hasRemovedControls, true, "Engine & circumflex controls moved out of popup");
+    assert.equal(popupUiCheck.hasRemovedControls, true, "Engine, circumflex & custom dict moved out of popup");
     assert.equal(popupUiCheck.hasRemovedStats, true, "Studio/MiB/tab count badge removed from popup");
     assert.equal(popupUiCheck.normText, "Düzelt", "Shorter normalize button label");
     assert.equal(popupUiCheck.deascText, "Deasciify", "Familiar Deasciify button label");
@@ -789,14 +792,25 @@ async function runRealChromiumE2E() {
           const c = document.getElementById("opt-circumflex");
           const ig = document.getElementById("opt-ignore-non-tr");
           const sup = document.getElementById("opt-suppress-native");
-          if (!p || !c || !ig || !sup) return null;
-          return { profile: p.value, circumflex: c.value, ignoreNonTr: ig.checked, suppressNative: sup.checked };
+          const dictIn = document.getElementById("dict-word-input");
+          const dictBtn = document.getElementById("btn-add-word");
+          const chips = document.getElementById("dict-chips");
+          if (!p || !c || !ig || !sup || !dictIn || !dictBtn || !chips) return null;
+          if (!chips.textContent.includes("Gökbörü")) return null;
+          return {
+            profile: p.value,
+            circumflex: c.value,
+            ignoreNonTr: ig.checked,
+            suppressNative: sup.checked,
+            hasCustomWordChip: chips.textContent.includes("Gökbörü"),
+          };
         })()`
       );
     }, 10000);
     assert.equal(optionsLoaded.profile, "studio");
     assert.equal(optionsLoaded.ignoreNonTr, true);
     assert.equal(optionsLoaded.suppressNative, true);
+    assert.equal(optionsLoaded.hasCustomWordChip, true, "Custom dictionary managed in Options UI");
 
     const { targetId: spTarget } = await cdp.send("Target.createTarget", {
       url: `chrome-extension://${extId}/sidepanel.html`,
@@ -840,7 +854,22 @@ async function runRealChromiumE2E() {
         `(async () => {
           const ed = document.getElementById("sp-editor");
           if (!ed) return null;
-          const noWasmBadge = !document.body.textContent.includes("MiB") && !document.body.textContent.includes("Wasm");
+          const noWasmBadge =
+            !document.body.textContent.includes("MiB") &&
+            !document.body.textContent.includes("Wasm") &&
+            !document.body.textContent.includes("Yazım Stüdyosu");
+          const normRect = document.getElementById("sp-btn-normalize").getBoundingClientRect();
+          const copyRect = document.getElementById("sp-btn-copy").getBoundingClientRect();
+          const clearRect = document.getElementById("sp-btn-clear").getBoundingClientRect();
+          const checkRect = document.getElementById("sp-btn-check").getBoundingClientRect();
+          const morphRect = document.getElementById("sp-btn-morph").getBoundingClientRect();
+          const copyClearSameRow =
+            Math.abs(copyRect.top - normRect.top) <= 2 &&
+            Math.abs(clearRect.top - normRect.top) <= 2;
+          const advancedSeparateRow =
+            checkRect.top >= normRect.bottom &&
+            Math.abs(checkRect.top - morphRect.top) <= 2;
+
           ed.value = "Slm bugun geliyomusun? yarin 14te gorusuruz.";
           document.getElementById("sp-btn-normalize").click();
           await new Promise((r) => setTimeout(r, 180));
@@ -860,11 +889,13 @@ async function runRealChromiumE2E() {
             ...rows.map((r) => r.scrollWidth - r.clientWidth)
           );
           const hasCopyAndClear = !!document.querySelector("#sp-btn-copy svg") && !!document.querySelector("#sp-btn-clear svg");
-          return { noWasmBadge, normVal, overflowPx, hasCopyAndClear };
+          return { noWasmBadge, copyClearSameRow, advancedSeparateRow, normVal, overflowPx, hasCopyAndClear };
         })()`
       );
     }, 10000);
-    assert.equal(spResult.noWasmBadge, true, "Side panel must not show MiB / Wasm badge");
+    assert.equal(spResult.noWasmBadge, true, "Side panel must not show MiB / Wasm / Yazım Stüdyosu label");
+    assert.equal(spResult.copyClearSameRow, true, "Side panel Copy and Clear icons must stay on first row");
+    assert.equal(spResult.advancedSeparateRow, true, "Denetle and Çözümle must be in separate advanced row");
     assert.equal(spResult.normVal, "Selam bugün geliyor musun? Yarın 14'te görüşürüz.");
     assert.equal(spResult.hasCopyAndClear, true, "Side panel has Copy and Clear icon buttons");
     assert.ok(

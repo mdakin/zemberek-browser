@@ -1,18 +1,18 @@
-# Zemberek Türkçe Yazım ve Düzeltme Asistanı (Chrome MV3 v0.2.7) — Kurulum, Test ve Davranış Rehberi
+# Zemberek Türkçe Asistan (Chrome MV3 v0.2.8) — Kurulum, Test ve Davranış Rehberi
 
-Bu klasördeki **`zemberek-chrome-extension-v0.2.7.zip`** paketi, Zemberek'in Rust + WebAssembly motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı** çalıştıran eklentinin kurulabilir sürümüdür.
+Bu klasördeki **`zemberek-chrome-extension-v0.2.8.zip`** paketi, Zemberek'in Rust + WebAssembly motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı** çalıştıran eklentinin kurulabilir sürümüdür.
 
 ---
 
 ## 1. Hızlı Kurulum (1 Dakika — Windows / macOS / Linux)
 
-1. **`zemberek-chrome-extension-v0.2.7.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.7` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
-   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.7.zip -d zemberek-chrome-extension`
+1. **`zemberek-chrome-extension-v0.2.8.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.8` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
+   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.8.zip -d zemberek-chrome-extension`
 2. Google Chrome adres çubuğuna **`chrome://extensions`** yazıp Enter'a basın.
 3. Sağ üst köşedeki **Geliştirici modu (Developer mode)** anahtarını **AÇIK** konuma getirin.
 4. Sol üstte beliren **Paketlenmemiş öğe yükle (Load unpacked)** düğmesine tıklayın ve çıkarttığınız klasörü seçin.
    - *Mevcut kurulumu güncellerken:* Aynı klasörün üzerine çıkarttıysanız `chrome://extensions` sayfasında Zemberek kartındaki **Yenile (↻)** simgesine tıklamanız yeterlidir.
-5. *(İsteğe bağlı)* Chrome araç çubuğundaki yapboz (🧩 Eklentiler) simgesine tıklayıp **Zemberek Türkçe Yazım ve Düzeltme Asistanı** yanındaki sabitleme (📌) simgesine basarak simgeyi araç çubuğuna sabitleyin.
+5. *(İsteğe bağlı)* Chrome araç çubuğundaki yapboz (🧩 Eklentiler) simgesine tıklayıp **Zemberek Türkçe Asistan** yanındaki sabitleme (📌) simgesine basarak simgeyi araç çubuğuna sabitleyin.
 
 ---
 
@@ -27,11 +27,11 @@ Bu klasördeki **`zemberek-chrome-extension-v0.2.7.zip`** paketi, Zemberek'in Ru
      - **Mor dalgalı çizgi (`deasc`):** Eksik Türkçe karakter veya günlük ağız (`Yarin → Yarın`, `kutuphaneye → kütüphaneye`, `gidicem → gideceğim`)
    - Altı çizili kelimenin üzerine tıklayarak (veya gelerek) öneri kartından tek tıkla düzeltin; **`Ctrl+Z` / `Cmd+Z`** ile geri almanın korunduğunu doğrulayın.
 2. **Araç Çubuğu Açılır Penceresi (Popup):**
-   - Araç çubuğundaki Zemberek sarmal simgesine tıklayın: hızlı metin alanında **Düzelt**, **Deasciify**, **Kopyala** ve **Temizle** düğmelerini, **Özel Sözlük** ekleme özelliğini ve sağ alttaki **Yan Panelde Aç** simgesini deneyin.
-3. **Yan Panel Yazım Stüdyosu (Google Docs / PDF / Uzun Metinler):**
-   - Yan panelde **Düzelt**, **Denetle**, **Deasciify** ve **Çözümle** (cümle içi biçimbilimsel çözümleme + belirsizlik giderme) özelliklerini test edin.
+   - Araç çubuğundaki Zemberek sarmal simgesine tıklayın: sadeleştirilmiş hızlı metin alanında **Düzelt**, **Deasciify**, **Kopyala** ve **Temizle** düğmelerini, sayfa içi denetim anahtarını ve sağ alttaki **Yan Panelde Aç** simgesini deneyin.
+3. **Yan Panel (Google Docs / PDF / Uzun Metinler):**
+   - Yan panelde birincil satırdaki **Düzelt**, **Deasciify**, **Kopyala** ve **Temizle** düğmelerini veya altındaki **Gelişmiş** satırından **Denetle** ve **Çözümle** (cümle içi biçimbilimsel çözümleme + belirsizlik giderme) özelliklerini test edin.
 4. **Eklenti Ayarları (`Options`):**
-   - Popup veya Yan Panel sağ üstündeki **⚙️ Ayarlar** simgesinden **Motor Modu** (`Studio` / `Core Lite`), **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması ve Chrome alt çizgi gizleme tercihlerini değiştirebilirsiniz.
+   - Popup sağ üstündeki veya Yan Panel **Gelişmiş** satırı sağındaki **⚙️ Ayarlar** simgesinden **Motor Modu** (`Studio` / `Core Lite`), **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması, Chrome alt çizgi gizleme ve **Özel Sözlük** kelime yönetimi seçeneklerine ulaşabilirsiniz.
 
 ---
 

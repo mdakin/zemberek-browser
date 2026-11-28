@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <title>Zemberek Türkçe Yazım Asistanı</title>
+    <title>Zemberek Türkçe Asistan</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -11,8 +11,6 @@
         --md-surface-dark: #1f1f1f;
         --md-surface-low-light: #f8fafd;
         --md-surface-low-dark: #28292a;
-        --md-surface-container-light: #f0f4f9;
-        --md-surface-container-dark: #2d2f31;
         --md-surface-high-light: #dde3ea;
         --md-surface-high-dark: #37393b;
         --md-on-surface-light: #1f1f1f;
@@ -44,7 +42,6 @@
 
         --md-surface: var(--md-surface-light);
         --md-surface-low: var(--md-surface-low-light);
-        --md-surface-container: var(--md-surface-container-light);
         --md-surface-high: var(--md-surface-high-light);
         --md-on-surface: var(--md-on-surface-light);
         --md-on-surface-variant: var(--md-on-surface-variant-light);
@@ -65,7 +62,6 @@
         :root {
           --md-surface: var(--md-surface-dark);
           --md-surface-low: var(--md-surface-low-dark);
-          --md-surface-container: var(--md-surface-container-dark);
           --md-surface-high: var(--md-surface-high-dark);
           --md-on-surface: var(--md-on-surface-dark);
           --md-on-surface-variant: var(--md-on-surface-variant-dark);
@@ -87,7 +83,6 @@
         :root {
           --md-surface: light-dark(var(--md-surface-light), var(--md-surface-dark));
           --md-surface-low: light-dark(var(--md-surface-low-light), var(--md-surface-low-dark));
-          --md-surface-container: light-dark(var(--md-surface-container-light), var(--md-surface-container-dark));
           --md-surface-high: light-dark(var(--md-surface-high-light), var(--md-surface-high-dark));
           --md-on-surface: light-dark(var(--md-on-surface-light), var(--md-on-surface-dark));
           --md-on-surface-variant: light-dark(var(--md-on-surface-variant-light), var(--md-on-surface-variant-dark));
@@ -107,7 +102,7 @@
 
       body {
         margin: 0;
-        inline-size: 360px;
+        inline-size: 356px;
         padding: 12px 16px 14px;
         background: var(--md-surface);
         color: var(--md-on-surface);
@@ -146,17 +141,11 @@
         }
       }
 
-      .section-label {
-        display: block;
-        font-size: 11.5px;
-        color: var(--md-on-surface-variant);
-        font-weight: 500;
-        letter-spacing: 0.01em;
-        margin-bottom: 6px;
-      }
-
-      input[type="text"],
       textarea {
+        width: 100%;
+        min-height: 136px;
+        resize: vertical;
+        margin-bottom: 10px;
         background: var(--md-surface);
         color: var(--md-on-surface);
         border: 1px solid var(--md-outline);
@@ -169,36 +158,25 @@
         transition: border-color 120ms ease;
       }
 
-      input[type="text"]::placeholder,
       textarea::placeholder {
         color: var(--md-on-surface-variant);
         opacity: 0.8;
       }
 
-      input[type="text"]:hover,
       textarea:hover {
         border-color: var(--md-on-surface);
       }
 
-      input[type="text"]:focus-visible,
       textarea:focus-visible {
         border-color: var(--md-primary);
         outline: 2px solid var(--md-primary);
         outline-offset: -1px;
       }
 
-      textarea {
-        width: 100%;
-        min-height: 132px;
-        resize: vertical;
-        margin-bottom: 10px;
-      }
-
       .btn-row {
         display: flex;
         align-items: center;
         gap: 6px;
-        margin-bottom: 12px;
       }
 
       button {
@@ -315,77 +293,13 @@
         opacity: 1;
       }
 
-      .dict-section {
-        border-top: 1px solid var(--md-outline-variant);
-        padding-top: 10px;
-      }
-
-      .dict-input-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .dict-input-row input {
-        flex: 1;
-        border-radius: 8px;
-        padding: 6px 10px;
-        min-block-size: 34px;
-        font-size: 12.5px;
-      }
-
-      .dict-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 8px;
-        max-height: 70px;
-        overflow-y: auto;
-      }
-
-      .dict-chips:empty {
-        display: none;
-      }
-
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: var(--md-surface-low);
-        border: 1px solid var(--md-outline-variant);
-        border-radius: 8px;
-        padding: 2px 4px 2px 10px;
-        min-block-size: 26px;
-        font-size: 12px;
-        font-weight: 500;
-        color: var(--md-on-surface);
-      }
-
-      .chip button {
-        border: 0;
-        background: transparent;
-        padding: 0;
-        inline-size: 20px;
-        min-inline-size: 20px;
-        min-block-size: 20px;
-        border-radius: 9999px;
-        color: var(--md-on-surface-variant);
-        font-size: 14px;
-        line-height: 1;
-      }
-
-      .chip button:hover {
-        background: var(--md-hover-neutral);
-        color: var(--md-on-surface);
-      }
-
       .footer-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-top: 10px;
-        padding-top: 8px;
+        margin-top: 12px;
+        padding-top: 10px;
         border-top: 1px solid var(--md-outline-variant);
       }
 
@@ -448,7 +362,6 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
-        input[type="text"],
         textarea,
         button,
         .copy-tip,
@@ -517,15 +430,6 @@
           <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
         </svg>
       </button>
-    </div>
-
-    <div class="dict-section">
-      <label class="section-label" for="dict-word-input">Özel Sözlük</label>
-      <div class="dict-input-row">
-        <input id="dict-word-input" type="text" placeholder="Örn: Gökbörü, kankitap…" />
-        <button id="btn-add-word" type="button">Ekle</button>
-      </div>
-      <div id="dict-chips" class="dict-chips"></div>
     </div>
 
     <div class="footer-row">

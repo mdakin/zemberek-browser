@@ -5,9 +5,6 @@ const btnNormalize = document.getElementById("btn-normalize") as HTMLButtonEleme
 const btnDeasciify = document.getElementById("btn-deasciify") as HTMLButtonElement;
 const btnCopy = document.getElementById("btn-copy") as HTMLButtonElement;
 const btnClear = document.getElementById("btn-clear") as HTMLButtonElement;
-const dictInput = document.getElementById("dict-word-input") as HTMLInputElement;
-const btnAddWord = document.getElementById("btn-add-word") as HTMLButtonElement;
-const dictChips = document.getElementById("dict-chips") as HTMLDivElement;
 const toggleEnabled = document.getElementById("toggle-enabled") as HTMLInputElement;
 const btnOpenSidePanel = document.getElementById("btn-open-sidepanel") as HTMLButtonElement;
 const btnOpenSettings = document.getElementById("btn-open-settings") as HTMLButtonElement;
@@ -53,35 +50,6 @@ function reportCopyResult(button: HTMLButtonElement, ok: boolean): void {
   );
 }
 
-function renderChips(words: readonly string[]): void {
-  const nodes = words.map((word) => {
-    const chip = document.createElement("span");
-    chip.className = "chip";
-    const text = document.createElement("span");
-    text.textContent = word;
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.ariaLabel = `${word} kelimesini kaldır`;
-    delBtn.title = "Kaldır";
-    delBtn.textContent = "×";
-    delBtn.addEventListener("click", () => {
-      void (async () => {
-        const res = await chrome.runtime.sendMessage({
-          type: "REMOVE_USER_WORD",
-          word,
-        });
-        if (res?.ok) {
-          renderChips(res.userWords ?? []);
-          await broadcastRecheck();
-        }
-      })();
-    });
-    chip.replaceChildren(text, delBtn);
-    return chip;
-  });
-  dictChips.replaceChildren(...nodes);
-}
-
 async function broadcastRecheck(): Promise<void> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id) {
@@ -102,7 +70,6 @@ async function refreshPopupState(): Promise<void> {
   if (stateResp?.ok) {
     const s = stateResp.settings as ExtensionSettings;
     toggleEnabled.checked = s.enabled;
-    renderChips(stateResp.userWords ?? []);
   }
 }
 
@@ -167,28 +134,6 @@ btnClear.addEventListener("click", () => {
   scratchInput.value = "";
   void chrome.storage.local.remove("zmbk_scratch_draft");
   scratchInput.focus();
-});
-
-const submitNewWord = async (): Promise<void> => {
-  const word = dictInput.value.trim();
-  if (!word) return;
-  dictInput.value = "";
-  const res = await chrome.runtime.sendMessage({
-    type: "ADD_USER_WORD",
-    word,
-  });
-  if (res?.ok) {
-    renderChips(res.userWords ?? []);
-    await broadcastRecheck();
-  }
-};
-
-btnAddWord.addEventListener("click", () => void submitNewWord());
-dictInput.addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") {
-    ev.preventDefault();
-    void submitNewWord();
-  }
 });
 
 btnOpenSettings.addEventListener("click", () => {

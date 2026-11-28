@@ -5,16 +5,19 @@ const profileSelect = document.getElementById("opt-profile") as HTMLSelectElemen
 const circumflexSelect = document.getElementById("opt-circumflex") as HTMLSelectElement;
 const ignoreNonTrCheckbox = document.getElementById("opt-ignore-non-tr") as HTMLInputElement;
 const suppressNativeCheckbox = document.getElementById("opt-suppress-native") as HTMLInputElement;
+const dictInput = document.getElementById("dict-word-input") as HTMLInputElement;
+const btnAddWord = document.getElementById("btn-add-word") as HTMLButtonElement;
+const dictChips = document.getElementById("dict-chips") as HTMLDivElement;
 const statusEl = document.getElementById("opt-status") as HTMLDivElement;
 
 let statusTimer: number | null = null;
 let lastAnnouncement = "";
 
-function showSaved(): void {
+function showSaved(customMessage = "Ayarlar kaydedildi"): void {
   if (statusTimer !== null) {
     window.clearTimeout(statusTimer);
   }
-  let msg = "Ayarlar kaydedildi";
+  let msg = customMessage;
   if (msg === lastAnnouncement) {
     msg += "\u00A0";
   }
@@ -32,14 +35,47 @@ async function broadcastRecheckAllTabs(): Promise<void> {
   }
 }
 
+function renderChips(words: readonly string[]): void {
+  const nodes = words.map((word) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const text = document.createElement("span");
+    text.textContent = word;
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.ariaLabel = `${word} kelimesini kaldır`;
+    delBtn.title = "Kaldır";
+    delBtn.textContent = "×";
+    delBtn.addEventListener("click", () => {
+      void (async () => {
+        const res = await chrome.runtime.sendMessage({
+          type: "REMOVE_USER_WORD",
+          word,
+        });
+        if (res?.ok) {
+          renderChips(res.userWords ?? []);
+          showSaved(`"${word}" özel sözlükten kaldırıldı`);
+          await broadcastRecheckAllTabs();
+        }
+      })();
+    });
+    chip.replaceChildren(text, delBtn);
+    return chip;
+  });
+  dictChips.replaceChildren(...nodes);
+}
+
 async function initOptions(): Promise<void> {
   const resp = await chrome.runtime.sendMessage({ type: "GET_STATE" });
-  if (resp?.ok && resp.settings) {
-    const s = resp.settings as ExtensionSettings;
-    profileSelect.value = s.engineProfile;
-    circumflexSelect.value = s.circumflexMode;
-    ignoreNonTrCheckbox.checked = s.ignoreNonTurkish;
-    suppressNativeCheckbox.checked = s.suppressNativeSpellcheck;
+  if (resp?.ok) {
+    if (resp.settings) {
+      const s = resp.settings as ExtensionSettings;
+      profileSelect.value = s.engineProfile;
+      circumflexSelect.value = s.circumflexMode;
+      ignoreNonTrCheckbox.checked = s.ignoreNonTurkish;
+      suppressNativeCheckbox.checked = s.suppressNativeSpellcheck;
+    }
+    renderChips(resp.userWords ?? []);
   }
 }
 
@@ -51,6 +87,29 @@ async function persistSettings(partial: Partial<ExtensionSettings>): Promise<voi
   showSaved();
   await broadcastRecheckAllTabs();
 }
+
+const submitNewWord = async (): Promise<void> => {
+  const word = dictInput.value.trim();
+  if (!word) return;
+  dictInput.value = "";
+  const res = await chrome.runtime.sendMessage({
+    type: "ADD_USER_WORD",
+    word,
+  });
+  if (res?.ok) {
+    renderChips(res.userWords ?? []);
+    showSaved(`"${word}" özel sözlüğe eklendi`);
+    await broadcastRecheckAllTabs();
+  }
+};
+
+btnAddWord.addEventListener("click", () => void submitNewWord());
+dictInput.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    void submitNewWord();
+  }
+});
 
 profileSelect.addEventListener("change", () => {
   void persistSettings({ engineProfile: profileSelect.value as EngineProfile });
@@ -66,6 +125,15 @@ ignoreNonTrCheckbox.addEventListener("change", () => {
 
 suppressNativeCheckbox.addEventListener("change", () => {
   void persistSettings({ suppressNativeSpellcheck: suppressNativeCheckbox.checked });
+});
+
+chrome.storage.onChanged.addListener(() => {
+  void (async () => {
+    const resp = await chrome.runtime.sendMessage({ type: "GET_STATE" });
+    if (resp?.ok) {
+      renderChips(resp.userWords ?? []);
+    }
+  })();
 });
 
 void initOptions();
