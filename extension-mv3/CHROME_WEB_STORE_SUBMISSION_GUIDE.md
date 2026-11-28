@@ -1,23 +1,23 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
 **Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.10`, Manifest V3)  
-**Extension Directory:** `/home/dndara/work/zemberek-browser/extension-mv3`  
-**Build Output Directory (ZIP source):** `/home/dndara/work/zemberek-browser/extension-mv3/dist`
+**Extension Directory:** `extension-mv3/`  
+**Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
 ---
 
 ## 1. Quick Reference: Local Files & Official Submission Links
 
-### Local Files in Your Workspace
+### Local Files in Repository
 | Purpose | File Location |
 | :--- | :--- |
-| Manifest V3 configuration | `/home/dndara/work/zemberek-browser/extension-mv3/manifest.json` |
-| Store listing copy & permission justifications | `/home/dndara/work/zemberek-browser/extension-mv3/CHROMEWEBSTORE.md` |
-| Bilingual Privacy Policy (EN + TR) | `/home/dndara/work/zemberek-browser/PRIVACY.md` |
-| Storage usage (`chrome.storage.sync` / `local`) | `/home/dndara/work/zemberek-browser/extension-mv3/src/shared/storage.ts` |
-| Production build script | `/home/dndara/work/zemberek-browser/extension-mv3/scripts/build.mjs` |
-| End-to-end MV3 verification suite | `/home/dndara/work/zemberek-browser/extension-mv3/tests/verify_mv3.mjs` |
-| 128×128 Store icon (ready) | `/home/dndara/work/zemberek-browser/extension-mv3/dist/icons/icon-128.png` |
+| Manifest V3 configuration | `extension-mv3/manifest.json` |
+| Store listing copy & permission justifications | `extension-mv3/CHROMEWEBSTORE.md` |
+| Bilingual Privacy Policy (EN + TR) | `PRIVACY.md` |
+| Storage usage (`chrome.storage.sync` / `local`) | `extension-mv3/src/shared/storage.ts` |
+| Production build script | `extension-mv3/scripts/build.mjs` |
+| End-to-end MV3 verification suite | `extension-mv3/tests/verify_mv3.mjs` |
+| 128×128 Store icon (ready) | `extension-mv3/dist/icons/icon-128.png` |
 
 ### Official Chrome Web Store URLs
 | Portal / Policy | URL |
@@ -84,7 +84,7 @@ Because `manifest.json` declares `host_permissions` (`http://*/*`, `https://*/*`
 ### Step 2: Prepare Mandatory Store Graphics
 
 Check your current asset status:
-- **Store Icon (`128×128` PNG):** ✅ Already generated at `/home/dndara/work/zemberek-browser/extension-mv3/dist/icons/icon-128.png`.
+- **Store Icon (`128×128` PNG):** ✅ Already generated at `extension-mv3/dist/icons/icon-128.png`.
 - **Screenshots (`1280×800` PNG or JPEG, 1 required, 3–4 recommended):** ⬜ Must be captured before submitting.
 - **Small Promo Tile (`440×280` PNG or JPEG, optional but strongly recommended):** ⬜ Needed for featured placement and category browsing.
 
@@ -111,17 +111,17 @@ file cws-screenshot-1.png
 
 **Critical CWS Packaging Rule:** `manifest.json` **must sit at the top-level root of the ZIP archive** (NOT nested inside `dist/manifest.json` or `extension-mv3/manifest.json`), and the ZIP must **exclude** `node_modules/`, `src/`, `*.map`, `package.json`, `CHROMEWEBSTORE.md`, and `.DS_Store`.
 
-Run these exact commands from `/home/dndara/work/zemberek-browser/extension-mv3`:
+Run these exact commands from the repository root (`extension-mv3/`):
 
 ```bash
-cd /home/dndara/work/zemberek-browser/extension-mv3
+cd extension-mv3
 
 # 1. Typecheck, build production bundle into dist/, and run MV3 verification tests
 npm run typecheck && npm run build && npm test
 
 # 2. Package ONLY the contents of dist/ so manifest.json is at the ZIP root
 VERSION=$(node -p "require('./dist/manifest.json').version")
-OUT_ZIP="/home/dndara/work/zemberek-browser/zemberek-cws-v${VERSION}.zip"
+OUT_ZIP="$(pwd)/../zemberek-cws-v${VERSION}.zip"
 rm -f "$OUT_ZIP"
 (cd dist && zip -r -9 "$OUT_ZIP" . -x "*.map" -x "*.DS_Store")
 

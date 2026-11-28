@@ -353,7 +353,10 @@ fn main() {
     let t0 = Instant::now();
     let corpus_root = std::env::var("TURKISH_CORPUS_ROOT")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/home/dndara/data/turkish"));
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            PathBuf::from(home).join("data/turkish")
+        });
     let out_dir = corpus_root.join("lexicon_mining");
     fs::create_dir_all(&out_dir).expect("create lexicon_mining dir");
 

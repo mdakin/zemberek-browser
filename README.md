@@ -1,44 +1,72 @@
 # zemberek-browser
 
-Browser extensions, zero-copy Rust + WebAssembly Turkish NLP engine, and modern Chromium/Hunspell Turkish dictionaries powered by [Zemberek-NLP](https://github.com/ahmetaa/zemberek-nlp).
+Turkish spellchecking, diacritic restoration (*deasciifier*), and contextual text correction for modern browsers — powered by [Zemberek-NLP](https://github.com/ahmetaa/zemberek-nlp) in Rust and WebAssembly.
 
-## Repository Contents
+## Overview
 
-- **[`extension-mv3/`](extension-mv3/) — Zemberek Turkish Writing Assistant (Manifest V3, `v0.2.10`):**
-  - 100% offline, zero-network Turkish spellchecker, clitic (`-de/-da`, `mi`, `ki`) split/merge detector, contextual normalizer, deasciifier, and morphological studio for Chrome, Edge, Brave, and Chromium browsers.
-  - Non-destructive `CSS.highlights` + Shadow-DOM `<textarea>` mirror overlays, automatic native browser spellcheck coexistence, 3-layer per-sentence non-Turkish language gating, `RootAttribute::Vulgar` suggestion/deasciify/normalize guards, diacritic-preserving sentence disambiguation, and inflected custom user dictionary (`DynamicStemTrie`).
-  - Guides & reports: [`extension-mv3/KURULUM.md`](extension-mv3/KURULUM.md) | [`extension-mv3/CHROMEWEBSTORE.md`](extension-mv3/CHROMEWEBSTORE.md) | [`extension-mv3/CHROME_WEB_STORE_SUBMISSION_GUIDE.md`](extension-mv3/CHROME_WEB_STORE_SUBMISSION_GUIDE.md) | [`extension-mv3/PERFORMANCE_AND_MEMORY_REPORT.md`](extension-mv3/PERFORMANCE_AND_MEMORY_REPORT.md) | [`PRIVACY.md`](PRIVACY.md)
-- **[`hunspell-tr/`](hunspell-tr/) — Modern Chromium & Hunspell Turkish Dictionary (`tr-TR-5-0.bdic`):**
-  - Compiles Zemberek's 2026 lexicon, morphotactics, `RootAttribute::Vulgar` `NOSUGGEST` guards, and `1.61B`-word leak-free corpus mining into standard Hunspell (`tr-TR.aff`, `tr-TR.dic`) and Chromium BDict (`tr-TR-5-0.bdic`, `2.57 MB` — `73.4%` smaller & `32.3%` lower total RSS than Legacy `tr-TR-4-0.bdic`, `61 ms` init, `+8.5 MiB` `dAnon` heap, `99.88%` Formal recall), verified bit-exact with Chromium `convert_dict` and live headless Chrome.
-  - Design, benchmarks, RSS & upstreaming guides: [`hunspell-tr/IMPLEMENTATION_PLAN.md`](hunspell-tr/IMPLEMENTATION_PLAN.md) | [`hunspell-tr/RSS_OPTIMIZATION_REPORT.md`](hunspell-tr/RSS_OPTIMIZATION_REPORT.md) | [`hunspell-tr/CHROMIUM_SUBMISSION_GUIDE.md`](hunspell-tr/CHROMIUM_SUBMISSION_GUIDE.md)
-- **[`crates/`](crates/) — Zero-Dependency `#![no_std]` Rust + WebAssembly Engine:**
-  - `zemberek-pack`: 64-byte-aligned zero-copy `.zmbk` container, `MultiLevelMphf`, `CleanWordLm`, `StemTrie`, `EndingTrie`, and front-coded CSR tables.
-  - `zemberek-core` & `zemberek-tok`: Turkish phonology, numerals, pronunciation guesser, and DFA tokenizer / sentence extractor with dual UTF-8 + UTF-16 spans.
-  - `zemberek-morph`: `4,794`-state materialized Byte-FST, `DynamicStemTrie`, `UnidentifiedTokenAnalyzer`, and `WordGenerator` (`276k tok/s` strict analysis).
-  - `zemberek-disambig`: Quantized `FastPerceptronAmbiguityResolver` (Trigram Viterbi with stack DP + `16K`/`64K` L1 caches, `113.3k tok/s` end-to-end Morph+Disambig).
-  - `zemberek-spell`: Error-tolerant CSR stem+ending spellchecker ranked by `CleanWordLm`.
-  - `zemberek-deasc`: 2-pass SOV `LatticeDeasciifier` + `CircumflexMode`.
-  - `zemberek-norm`: `SpanLatticePerceptronNormalizer` with reusable `NormScratch` + `SuffixChainFilter` emitting categorized `SpanIssue` diagnostics (`2.1x` faster Studio checking, `-51%` heap allocations).
-  - `zemberek-wasm`: Streaming `.zmbk` loader, bounded 2-way caches, and binary UTF-16 IPC ABI (`339 KiB` gzipped Wasm, `4.50 MiB` Core Lite / `46.44 MiB` Studio Wasm RAM, `0.50 ms` uncached 20-word paragraph check, `0 B` growth over `100,000` sentences).
-  - Architecture & parity gates: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | [`extension-mv3/PERFORMANCE_AND_MEMORY_REPORT.md`](extension-mv3/PERFORMANCE_AND_MEMORY_REPORT.md)
+| Directory | Component | Highlights |
+| :--- | :--- | :--- |
+| **[`extension-mv3/`](extension-mv3/)** | **Zemberek Türkçe Asistan** (Chrome MV3, `v0.2.10`) | 100% offline writing assistant for Chrome, Edge, and Brave |
+| **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`2.57 MB`) |
+| **[`crates/`](crates/)** | **Rust + WebAssembly Engine** (`#![no_std]`) | Zero-dependency Turkish NLP engine (`339 KiB` gzipped `.wasm`) |
+
+---
+
+## Components
+
+### 1. Chrome Extension — [`extension-mv3/`](extension-mv3/)
+An offline Turkish writing assistant that runs entirely inside the browser with zero network requests:
+- **Live Inline Proofreading:** Underlines spelling typos (red), `-de/-da` / `mi` / `ki` spacing errors (blue), and missing Turkish characters or colloquialisms (purple) in `<textarea>`, `<input>`, and rich-text editors while preserving `Ctrl+Z` undo.
+- **Side Panel Writing Studio:** Full-page scratchpad for longer drafts, Google Docs, PDFs, one-click normalization/deasciification, and root + suffix morphological analysis.
+- **Smart Language Coexistence:** Automatically steps aside on English and other non-Turkish text so the browser's built-in spellchecker works without double underlines.
+- **Personal Dictionary:** Syncs custom Turkish words and recognizes them with inflected suffixes and apostrophes.
+
+### 2. Chromium & Hunspell Turkish Dictionary — [`hunspell-tr/`](hunspell-tr/)
+A modern Turkish spellcheck dictionary compiled from Zemberek's lexicon, morphotactics, and corpus frequency analysis:
+- **Compact & Fast:** `2.57 MB` compiled `.bdic` (**73% smaller** and **32% lower RAM** than Chromium's 2008 `9.64 MB` `tr-TR-4-0.bdic`, `1.9x` faster startup).
+- **Modern Coverage:** **99.88% recall** on modern formal Turkish (`farkındalık`, `sürdürülebilirlik`, `çevrimiçi`, apostrophized proper nouns) while catching joined clitic errors (`hemde` → `hem de`, `kitablar` → `kitaplar`).
+- **Broad Compatibility:** Produces both Chromium `tr-TR-5-0.bdic` and standard `tr-TR.aff` + `tr-TR.dic` files for Hunspell, LibreOffice, and Firefox.
+
+### 3. Rust + WebAssembly Engine — [`crates/`](crates/)
+Nine `#![no_std]` Rust crates sharing zero-copy `.zmbk` binary model packs across all open browser tabs:
+- **Core & Morphology (`zemberek-core`, `zemberek-tok`, `zemberek-morph`, `zemberek-pack`):** Turkish phonology, tokenizer, sentence segmenter, and materialized Byte-FST analyzer (`276k tok/s`).
+- **Context Models (`zemberek-disambig`, `zemberek-spell`, `zemberek-deasc`, `zemberek-norm`):** Trigram Viterbi disambiguator, stem+ending spellchecker, 2-pass SOV deasciifier, and contextual sentence normalizer.
+- **Browser Worker (`zemberek-wasm`):** Streaming `.zmbk` loader and UTF-16 DOM offset ABI (`0.50 ms` per 20-word paragraph, `4.50 MiB` Core Lite Wasm RAM).
+
+---
 
 ## Quick Start
 
+### Build & Test the Chrome Extension
 ```bash
-# 1. Download prebuilt .zmbk model packs from GitHub Releases (or export from ../zemberek-nlp)
+# 1. Download prebuilt .zmbk model packs
 ./tools/fetch_packs.sh
-# (Or if developing alongside a local ../zemberek-nlp checkout: ./tools/export_zmbk.sh ../zemberek-nlp)
 
-# 2. Build compact Wasm module & run V8 verification
+# 2. Compile the WebAssembly engine & run V8 checks
 cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm
 node tools/verify_wasm.mjs
 
-# 3. Build & test the Chrome MV3 extension (outputs unpacked extension to extension-mv3/dist/)
+# 3. Bundle the MV3 extension into extension-mv3/dist/ and run E2E tests
 cd extension-mv3
 npm install
 npm run typecheck && npm run build && npm test
 ```
+To try it in Chrome, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension-mv3/dist`.
+
+### Verify the Hunspell / Chromium Dictionary
+```bash
+cd hunspell-tr
+./verify_all.sh
+```
+
+---
+
+## Documentation
+
+- **Chrome Extension:** [Install & Usage Guide (TR)](extension-mv3/KURULUM.md) · [Store Listing](extension-mv3/CHROMEWEBSTORE.md) · [Web Store Submission Guide](extension-mv3/CHROME_WEB_STORE_SUBMISSION_GUIDE.md) · [Performance & Memory Report](extension-mv3/PERFORMANCE_AND_MEMORY_REPORT.md) · [Privacy Policy](PRIVACY.md)
+- **Hunspell Dictionary:** [Design & Evaluation](hunspell-tr/IMPLEMENTATION_PLAN.md) · [Memory, RSS & Corpus Report](hunspell-tr/RSS_OPTIMIZATION_REPORT.md)
+- **Rust / Wasm Engine:** [Architecture & Parity Plan](IMPLEMENTATION_PLAN.md)
 
 ## License
 
-Apache License 2.0 (see [`LICENSE`](LICENSE)). Chromium dictionary conversion tools under [`hunspell-tr/chromium-tools/upstream/`](hunspell-tr/chromium-tools/upstream/) retain their upstream Chromium BSD / Hunspell licenses (`hunspell-tr/dict/LICENSE`).
+Licensed under the [Apache License 2.0](LICENSE). Upstream Chromium dictionary utilities under [`hunspell-tr/chromium-tools/upstream/`](hunspell-tr/chromium-tools/upstream/) retain their respective Chromium BSD and Hunspell licenses.
