@@ -136,7 +136,8 @@ editorEl.addEventListener("input", () => {
 function renderIssues(
   text: string,
   issues: readonly WasmSpanIssue[],
-  skippedNonTurkish: boolean
+  skippedNonTurkish: boolean,
+  maxVisible: number = LIMITS.SIDE_PANEL_ISSUE_PAGE_SIZE
 ): void {
   if (skippedNonTurkish) {
     statusEl.textContent = "";
@@ -153,7 +154,7 @@ function renderIssues(
     return;
   }
 
-  const visibleIssues = issues.slice(0, LIMITS.SIDE_PANEL_MAX_ISSUE_ROWS);
+  const visibleIssues = issues.slice(0, maxVisible);
   const rows: HTMLElement[] = visibleIssues.map((iss) => {
     const row = document.createElement("div");
     row.className = "issue-row";
@@ -180,13 +181,79 @@ function renderIssues(
   });
 
   if (issues.length > visibleIssues.length) {
-    const moreNote = document.createElement("span");
-    moreNote.className = "meta";
-    moreNote.textContent = `İlk ${visibleIssues.length} öneri gösteriliyor (toplam ${issues.length}).`;
-    rows.push(moreNote);
+    const remaining = issues.length - visibleIssues.length;
+    const step = Math.min(LIMITS.SIDE_PANEL_ISSUE_PAGE_SIZE, remaining);
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "adv-btn";
+    moreBtn.textContent = `Daha Fazla Göster (+${step} / toplam ${issues.length})`;
+    moreBtn.addEventListener("click", () => {
+      renderIssues(
+        text,
+        issues,
+        skippedNonTurkish,
+        maxVisible + LIMITS.SIDE_PANEL_ISSUE_PAGE_SIZE
+      );
+    });
+    rows.push(moreBtn);
   }
 
   issuesContainer.replaceChildren(...rows);
+}
+
+function renderMorphTokens(
+  allTokens: readonly TokenDisambiguation[],
+  selectedMode: boolean,
+  maxVisible: number = LIMITS.SIDE_PANEL_ANALYZE_PAGE_SIZE
+): void {
+  const visibleTokens = allTokens.slice(0, maxVisible);
+  const rows: HTMLElement[] = visibleTokens.map((tok) => {
+    const row = document.createElement("div");
+    row.className = "morph-row";
+
+    const head = document.createElement("div");
+    head.className = "morph-head";
+
+    const title = document.createElement("strong");
+    title.textContent = `${tok.surface} → ${tok.lemma}`;
+
+    const posBadge = document.createElement("span");
+    posBadge.className = "pos-pill";
+    posBadge.textContent = tok.secondaryPos
+      ? `${tok.pos} · ${tok.secondaryPos}`
+      : tok.pos;
+
+    head.replaceChildren(title, posBadge);
+
+    const detail = document.createElement("div");
+    detail.className = "mono";
+    // Insert zero-width break opportunities after '+' and '|' so long agglutinative chains wrap cleanly at morpheme boundaries
+    detail.textContent = tok.analysis.replace(/([+|])/g, "$1\u200B");
+
+    row.replaceChildren(head, detail);
+    return row;
+  });
+
+  if (allTokens.length > visibleTokens.length) {
+    const remaining = allTokens.length - visibleTokens.length;
+    const step = Math.min(LIMITS.SIDE_PANEL_ANALYZE_PAGE_SIZE, remaining);
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "adv-btn";
+    moreBtn.id = "sp-btn-morph-more";
+    moreBtn.textContent = `Daha Fazla Göster (+${step} / toplam ${allTokens.length})`;
+    moreBtn.addEventListener("click", () => {
+      renderMorphTokens(
+        allTokens,
+        selectedMode,
+        maxVisible + LIMITS.SIDE_PANEL_ANALYZE_PAGE_SIZE
+      );
+    });
+    rows.push(moreBtn);
+  }
+
+  statusEl.textContent = selectedMode ? `Seçim: ${allTokens.length} sözcük` : "";
+  morphContainer.replaceChildren(...rows);
 }
 
 function checkSidePanelMaxChars(text: string): boolean {
@@ -325,49 +392,10 @@ btnMorph.addEventListener("click", () => {
         payload: { type: "ANALYZE", text: targetText },
       });
       if (reply?.ok && Array.isArray(reply.tokens)) {
-        const allTokens = reply.tokens as TokenDisambiguation[];
-        const visibleTokens = allTokens.slice(
-          0,
-          LIMITS.SIDE_PANEL_MAX_ANALYZE_TOKENS
+        renderMorphTokens(
+          reply.tokens as TokenDisambiguation[],
+          Boolean(selectedText.trim())
         );
-        const rows: HTMLElement[] = visibleTokens.map((tok) => {
-          const row = document.createElement("div");
-          row.className = "morph-row";
-
-          const head = document.createElement("div");
-          head.className = "morph-head";
-
-          const title = document.createElement("strong");
-          title.textContent = `${tok.surface} → ${tok.lemma}`;
-
-          const posBadge = document.createElement("span");
-          posBadge.className = "pos-pill";
-          posBadge.textContent = tok.secondaryPos
-            ? `${tok.pos} · ${tok.secondaryPos}`
-            : tok.pos;
-
-          head.replaceChildren(title, posBadge);
-
-          const detail = document.createElement("div");
-          detail.className = "mono";
-          // Insert zero-width break opportunities after '+' and '|' so long agglutinative chains wrap cleanly at morpheme boundaries
-          detail.textContent = tok.analysis.replace(/([+|])/g, "$1\u200B");
-
-          row.replaceChildren(head, detail);
-          return row;
-        });
-
-        if (allTokens.length > visibleTokens.length) {
-          const moreNote = document.createElement("span");
-          moreNote.className = "meta";
-          moreNote.textContent = `İlk ${visibleTokens.length} sözcük gösteriliyor.`;
-          rows.push(moreNote);
-        }
-
-        statusEl.textContent = selectedText.trim()
-          ? `Seçim: ${visibleTokens.length} sözcük`
-          : "";
-        morphContainer.replaceChildren(...rows);
       } else if (reply?.error) {
         statusEl.textContent = "Sınır aşıldı";
         showContainerMessage(morphContainer, String(reply.error));

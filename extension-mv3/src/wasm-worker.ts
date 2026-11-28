@@ -11,6 +11,7 @@ import {
   CHECK_FLAG_FORCE_LITE,
   ZemberekWasmClient,
   type CircumflexOption,
+  type TokenDisambiguation,
   type WasmSpanIssue,
 } from "./wasm/zemberek-client";
 
@@ -32,7 +33,10 @@ function assertWithinWorkerTextLimit(
  * chunks along newline or whitespace boundaries so neither the `64 KiB` Wasm input buffer nor the
  * `128 KiB` output buffer can ever overflow even on dense UTF-8 text.
  */
-function splitIntoSafeWasmChunks(text: string, maxChunkChars = LIMITS.WORKER_CHUNK_MAX_CHARS): string[] {
+function splitIntoSafeWasmChunks(
+  text: string,
+  maxChunkChars: number = LIMITS.WORKER_CHUNK_MAX_CHARS
+): string[] {
   if (text.length <= maxChunkChars) {
     return [text];
   }
@@ -86,6 +90,30 @@ function deasciifySafe(
     return client.deasciify(text, mode);
   }
   return chunks.map((c) => client.deasciify(c, mode)).join("");
+}
+
+function analyzeSafe(
+  client: ZemberekWasmClient,
+  text: string
+): TokenDisambiguation[] {
+  assertWithinWorkerTextLimit(text, LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS);
+  if (!text.trim()) return [];
+  const chunks = splitIntoSafeWasmChunks(text, LIMITS.WORKER_ANALYZE_CHUNK_MAX_CHARS);
+  if (chunks.length === 1) {
+    return client.analyzeDisambiguate(text).slice(0, LIMITS.SIDE_PANEL_MAX_ANALYZE_TOKENS);
+  }
+  const merged: TokenDisambiguation[] = [];
+  for (const chunk of chunks) {
+    if (!chunk.trim()) continue;
+    const part = client.analyzeDisambiguate(chunk);
+    for (const tok of part) {
+      merged.push(tok);
+      if (merged.length >= LIMITS.SIDE_PANEL_MAX_ANALYZE_TOKENS) {
+        return merged;
+      }
+    }
+  }
+  return merged;
 }
 
 let clientPromise: Promise<ZemberekWasmClient> | null = null;
@@ -294,8 +322,7 @@ async function handlePortRequest(req: ContentPortRequest): Promise<ContentPortRe
     }
 
     case "ANALYZE_TOKEN": {
-      assertWithinWorkerTextLimit(req.text, LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS);
-      const tokens = client.analyzeDisambiguate(req.text);
+      const tokens = analyzeSafe(client, req.text);
       return {
         type: "ANALYZE_RESULT",
         reqId: req.reqId,
@@ -404,9 +431,8 @@ self.addEventListener("message", (event: MessageEvent) => {
 
           case "ANALYZE": {
             const rawText = String(msg.text ?? "");
-            assertWithinWorkerTextLimit(rawText, LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS);
             const client = await ensureEngineLoaded(settings.engineProfile);
-            const tokens = client.analyzeDisambiguate(rawText);
+            const tokens = analyzeSafe(client, rawText);
             self.postMessage({ kind: "RPC_REPLY", rpcId, result: { tokens } });
             break;
           }

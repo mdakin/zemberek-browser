@@ -1020,7 +1020,11 @@ function applyCheckResponse(ed: TrackedEditor, resp: PortCheckResponse): void {
   ed.lastSkippedNonTurkish = Boolean(resp.skippedNonTurkish);
   syncNativeSpellcheckState(ed);
 
-  const boundedIssues = resp.issues.slice(0, LIMITS.LIVE_MAX_HIGHLIGHTS_PER_EDITOR);
+  const maxHighlights =
+    ed.kind === "textcontrol" && !supportsOpaqueValueRange(ed.el)
+      ? LIMITS.LIVE_MAX_HIGHLIGHTS_MIRROR
+      : LIMITS.LIVE_MAX_HIGHLIGHTS_CSS;
+  const boundedIssues = resp.issues.slice(0, maxHighlights);
   ed.issues = boundedIssues.map((iss) => ({
     issue: iss,
     range:

@@ -91,7 +91,7 @@ async function refreshPopupState(): Promise<void> {
       scratchInput.value = savedDraft.zmbk_scratch_draft;
     } else {
       scratchInput.placeholder =
-        "Uzun taslak Yan Panelde kayıtlı (5.000+ karakter)…";
+        "Uzun taslak Yan Panelde kayıtlı (15.000+ karakter)…";
     }
   }
 
