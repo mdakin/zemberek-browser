@@ -1,6 +1,6 @@
 # Modern Turkish Spellchecker for Chrome (`tr-TR-5-0.bdic`) — Implementation & Evaluation Report
 
-**Status:** Completed & Verified End-to-End (`2.85 MB` / `2.71 MiB` Max-Accuracy Build + `204.8M`-Token Zemberek Java `0.20.1` Cross-Evaluation + Live Chrome 158 Verification)  
+**Status:** Completed & Verified End-to-End (`2.27 MB` / `2.17 MiB` Low-RSS Max-Accuracy Build + `204.8M`-Token Zemberek Java `0.20.1` Cross-Evaluation + Live Chrome 158 Verification)  
 **License:** Apache License 2.0 (Zemberek-NLP `RootLexicon` & Morphophonemic Paradigm Compiler)
 
 ---
@@ -9,21 +9,21 @@
 
 Google Chrome currently ships an 18-year-old flat Turkish binary dictionary (`tr-TR-4-0.bdic`, `9,644,083 B` / `9.64 MB`, generated in 2008 from `tr-spell` v0.1). Due to `21,826` unclustered `AF` flag groups (`6.49 MB` alone), `40,000` flat `SFX` lines, a frozen 2007 vocabulary, missing circumflex/proper-noun apostrophe paradigms, and joined `-da/-de/-ki` clitic bugs (`hemde`, `yinede`, `vede`), it falsely underlines modern Turkish text at high rates while letting real orthography errors slip through.
 
-We built a deterministic Rust paradigm compiler (`hunspell-tr/generator`) atop Zemberek-NLP's `68,444`-entry lexicon and morphotactic rules, verified with Chromium's exact C++ `convert_dict` and `BDict` engine (`bdict_reader.cc` + patched `third_party/hunspell`):
+We built a deterministic Rust paradigm compiler (`hunspell-tr/generator`) atop Zemberek-NLP's `68,439`-entry lexicon and morphotactic rules, verified with Chromium's exact C++ `convert_dict` and `BDict` engine (`bdict_reader.cc` + patched `third_party/hunspell`):
 
-- **Size & Memory:** **`2,846,530 B` (`2.85 MB` / `2.71 MiB`)** — **`70.5%` smaller (`3.39x` reduction)** than `tr-TR-4-0.bdic` (`9.64 MB`), `488 ms` init, `+21.4 MiB` RSS.
-- **Coverage:** **`1,499,890` paradigm–suffix pairs** compressed `16.9x` into `90,850` two-fold `SFX` lines across `78,568` stems and `1,229` `AF` groups (`alen <= 8`, zero `bdict_writer.cc` truncation).
-- **204.8M-Token Zemberek Java `0.20.1` Strict Recall (`STRICT_SPELL_OK`):** **`99.80%` on 2025 Formal Turkish (`23.4x` fewer false red underlines than Legacy `95.39%`)**, **`99.76%` overall tokens**, and **`91.75%` unique valid types (`1,273,210` vs. Legacy `916,303` = `+356,907` more valid word forms)**.
-- **Precision & Suggestions:** **`100.00%` (`300 / 300`)** morphophonemic & TDK trap rejection (`0` typo leaks across `565,283` Zemberek-unsolved corpus types) and **`98.52%` Top-1 / `100.00%` Top-5** suggestion accuracy on modern Turkish typos (`24.0 ms/word`, `3.4x` faster than Legacy).
+- **Size & Memory:** **`2,274,906 B` (`2.27 MB` / `2.17 MiB`)** — **`76.4%` smaller (`4.24x` reduction)** than `tr-TR-4-0.bdic` (`9.64 MB`), **`59.1 ms` init (`5.0x` faster)**, **`+8.84 MiB` `Hunspell` heap RSS delta (`11.05 MiB` total `mmap` + heap RSS vs. Legacy's `16.96 MiB` — Zero Regression Across Every Metric!)**.
+- **Coverage:** **`1,499,890` paradigm–suffix pairs** compressed **`42.1x`** into `36,877` `SFX` lines (`35,602` `SfxEntry` objects across `76` deduplicated Layer-2 + `1,199` biclique-shared Layer-1 blocks, plus `164` low-fanout residual blocks inlined into the zero-heap `.bdic` stem trie across `88,257` stems and `3,069` `AF` groups; `alen <= 8`, `max homonyms = 16 <= 32`, zero `bdict_writer.cc` truncation).
+- **204.8M-Token Zemberek Java `0.20.1` Strict Recall (`STRICT_SPELL_OK`):** **`99.80%` on 2025 Formal Turkish (`23.4x` fewer false red underlines than Legacy `95.39%`)**, **`99.76%` overall tokens**, and **`91.75%` unique valid types (`1,273,207` vs. Legacy `916,303` = `+356,904` more valid word forms)**.
+- **Precision & Suggestions:** **`100.00%` (`300 / 300`)** morphophonemic & TDK trap rejection (`0` typo leaks across `565,283` Zemberek-unsolved corpus types), **`98.52%` Top-1 / `100.00%` Top-5** on modern Turkish typos (`11.1 ms/word`), and **`69.73%` Top-1 / `91.73%` Top-5** on `TRSpell10` (`n = 1,500`).
 
 ---
 
 ## 2. Architecture & Chromium `BDict` Engineering Constraints
 
 1. **Exact `convert_dict` / `BDict` Compliance:**
-   - **UTF-8 + `FLAG num` + `AF <= 65,535`:** Uses numeric affix IDs consolidated into `1,229` unique `AF` groups (`33.8 KB` vs. Legacy's `6.49 MB`).
-   - **Zero `kMaxAffixesPerWord` Truncation (`bdict_writer.cc:140`):** Chromium silently truncates stems exceeding `32` `AF` IDs. Every stem in `tr-TR-5-0.bdic` uses at most `8` `AF` flags (`alen <= 8`).
-   - **Two-Fold `SFX` Continuation Factorization (`Layer 1 -> Layer 2`):** Hunspell allows at most two sequential suffix applications (`Stem + SFX_1 + SFX_2`). Common nominal/possessive/case/copula tails (`NomAfterVow_*`, `NomCons_*`, `NomBufCop_*`, `AfterLar_*`, `AfterKi_tails`), verbal tails (`VerbCommon_*`, `VerbVow_*`), and `140` Stage-4B shared continuation blocks are factored into Layer-2 `SFX` classes referenced by Layer-1 derivations (`-lık/-lik`, `-cı/-ci`, `-lı/-li`, `-sız/-siz`, `-laş/-leş`, `-lan/-len`, `-abil/-ebil`, participles, causatives, passives).
+   - **UTF-8 + `FLAG num` + `AF <= 65,535`:** Uses numeric affix IDs consolidated into `3,069` unique `AF` groups (`95.5 KB` vs. Legacy's `6.49 MB`).
+   - **Zero `kMaxAffixesPerWord` Truncation (`bdict_writer.cc:140`):** Chromium silently truncates stems exceeding `32` `AF` IDs (`MAX_AFFIXES_PER_WORD = 32`) and `ScopedHashEntryFactory` caps per-homonym flags at `kMaxAffixLen = 8`. Every `.dic` row uses `alen <= 8`, and every stem uses at most `16` homonym chunks (`<= 32` enforced by compile-time assertion).
+   - **Two-Fold `SFX` Biclique Factorization + Low-Fanout Trie Inlining:** Hunspell allows at most two sequential suffix applications (`Stem + SFX_1 + SFX_2`), while `HUNSPELL_CHROME_CLIENT` allocates `240 B` of private C++ heap per `SFX` rule vs. `0 B` of heap for `.bdic` `mmap` stem-trie entries. Common outer tails (`76` deduplicated Layer-2 blocks) and multi-round greedy biclique shared Layer-1 blocks eliminate duplicate `SFX` rules, while residual blocks serving `<= 5` lowercase stems (`164` blocks / `4,933` rules) are inlined directly into the zero-heap `.bdic` prefix trie.
    - **Unanchored `REP` + Turkish `MAP` / `TRY`:** Chromium's `bdict_reader.cc` strips `^`/`$` anchors subtly unless properly ordered; `tr-TR.aff` uses clean Turkish confusion `REP` pairs (`yalnış -> yanlış`, `herkez -> herkes`, `birşey -> bir şey`, `-ıcak -> -acak`), Turkish diacritic `MAP` classes (`cç`, `gğ`, `ıiİI`, `oö`, `sş`, `uü`, `aâ`, `uû`), and full `TRY` ordering including `g`/`j`/`w`/`x`/`q`.
 2. **Morphophonemic & Orthographic Fidelity:**
    - **Bound Stem Allomorphs (`NEEDAFFIX`):** Models consonant softening (`kitap -> kitab+NEEDAFFIX`, `metot -> metod+NEEDAFFIX`, `standart -> standard+NEEDAFFIX`), vowel drop (`ağız -> ağz+NEEDAFFIX`, `burun -> burn+NEEDAFFIX`, while preserving legal/idiomatic `buruna`), aorist/progressive vowel narrowing (`başla -> başlı+NEEDAFFIX`), and `su -> suy+NEEDAFFIX`.
@@ -39,19 +39,19 @@ We built a deterministic Rust paradigm compiler (`hunspell-tr/generator`) atop Z
 
 ## 3. Benchmark Suite (`tr-TR-4-0.bdic` vs. `tr-TR-5-0.bdic`)
 
-| Metric | Legacy 2008 `tr-TR-4-0.bdic` | Unfactored Max (`4.19 MB`) | **Final `tr-TR-5-0.bdic` (`2.85 MB`)** | Improvement (Final vs. Legacy) |
+| Metric | Legacy 2008 `tr-TR-4-0.bdic` | 2-Fold Capped (`2.85 MB`) | **Final `tr-TR-5-0.bdic` (`2.27 MB`)** | Improvement (Final vs. Legacy) |
 | :--- | ---: | ---: | ---: | :--- |
-| **Compiled `.bdic` Size** | `9,644,083 B` (`9.64 MB` / `9.20 MiB`) | `4,191,083 B` (`4.19 MB`) | **`2,846,530 B` (`2.85 MB` / `2.71 MiB`)** | **70.5% smaller (`3.39x` reduction)** |
-| **`AF` Flag-Group Section** | `6,487,281 B` (`21,826` groups) | `32,778 B` (`1,166` groups) | **`33,775 B` (`1,229` groups, `alen <= 8`)** | **99.48% smaller (`0` truncation)** |
-| **Affix Rules (`SFX`) Section** | `769,555 B` (`40,000` flat lines) | `3,318,124 B` (`147,938` lines) | **`1,955,387 B` (`90,850` lines = `16.9x`)** | **Covers `1,499,890` paradigm-suffix pairs** |
-| **Stem Prefix Trie (`.dic`)** | `2,387,092 B` (`244,473` stems) | `835,110 B` (`76,986` stems) | **`852,297 B` (`78,568` stems)** | **64.3% smaller trie** |
-| **`Hunspell` Init / RSS Delta** | `298 ms` / `+13.3 MiB` | `1,213.5 ms` / `+34.8 MiB` | **`488.2 ms` / `+21.4 MiB`** | **`2.5x` faster init vs. `4.19 MB` build** |
-| **Mevzuat 2025 Legislation (`30,000` tokens)** | `97.19%` (`2.81%` FP) | `99.81%` (`0.19%` FP) | **`99.82%` (`29,947 / 30,000`, `0.18%` FP)** | **`15.9x` fewer false red underlines** |
-| **2025–2026 Held-Out Types (`25,000` types)** | `94.24%` (`5.76%` FP) | `99.80%` (`0.20%` FP) | **`99.80%` (`24,950 / 25,000`, `0.20%` FP)** | **`28.8x` fewer false red underlines** |
+| **Compiled `.bdic` Size** | `9,644,083 B` (`9.64 MB` / `9.20 MiB`) | `2,846,530 B` (`2.85 MB`) | **`2,274,906 B` (`2.27 MB` / `2.17 MiB`)** | **76.4% smaller (`4.24x` reduction)** |
+| **`AF` Flag-Group Section** | `6,487,281 B` (`21,826` groups) | `33,775 B` (`1,229` groups) | **`95,478 B` (`3,069` groups, `homonyms <= 16`)** | **98.53% smaller (`0` truncation)** |
+| **Affix Rules (`SFX`) Section** | `769,555 B` (`40,000` lines / `20k` rules) | `1,955,387 B` (`90,850` lines) | **`824,235 B` (`36,877` lines / `35.6k` rules = `42.1x`)** | **Covers `1,499,890` paradigm-suffix pairs** |
+| **Stem Prefix Trie (`.dic`)** | `2,387,092 B` (`244,473` stems) | `852,297 B` (`78,568` stems) | **`1,350,122 B` (`88,257` stems w/ low-fanout inline)** | **43.4% smaller zero-heap `mmap` trie** |
+| **`Hunspell` Init / RSS Delta** | `298 ms` / `+13.3 MiB` *(`16.96 MiB` tot)* | `488.2 ms` / `+21.4 MiB` | **`59.1 ms` / `+8.84 MiB` (`11.05 MiB` total RSS)** | **`5.0x` faster init & `34.8%` lower total RSS** |
+| **Mevzuat 2025 Legislation (`30,000` tokens)** | `97.19%` (`2.81%` FP) | `99.82%` (`29,947 / 30,000`) | **`99.82%` (`29,947 / 30,000`, `0.18%` FP)** | **`15.9x` fewer false red underlines (`10.0 us/w`)** |
+| **2025–2026 Held-Out Types (`25,000` types)** | `94.24%` (`5.76%` FP) | `99.80%` (`24,950 / 25,000`) | **`99.80%` (`24,950 / 25,000`, `0.20%` FP)** | **`28.8x` fewer false red underlines (`11.6 us/w`)** |
 | **2010–2026 Modern & Proper (`221` items)** | `57.47%` (`42.53%` FP) | `100.00%` (`221 / 221`) | **`100.00%` (`221 / 221`, `0.00%` FP)** | **`+42.53 pp` (`221 / 221` accepted)** |
 | **Morphophonemic & TDK Traps (`300` traps)** | `97.33%` (`292 / 300`) | `100.00%` (`300 / 300`) | **`100.00%` (`300 / 300` rejected)** | **`100%` true-negative rejection (`0` leaks)** |
-| **Real-World Modern Typos (`n = 135`)** | `46.67%` Top-1 / `72.59%` Top-5 | `98.52%` / `100.00%` | **`98.52%` Top-1 (`133 / 135`) / `100.00%` Top-5** | **`2.11x` Top-1 accuracy (`24.0 ms/word`)** |
-| **TRSpell10 Noisy Web Benchmark (`n = 1,500`)** | `63.60%` Top-1 / `85.20%` Top-5 | `66.13%` / `87.47%` | **`66.07%` Top-1 / `87.40%` Top-5** | **`+2.47 pp` Top-1 & `3.4x` faster `suggest()`** |
+| **Real-World Modern Typos (`n = 135`)** | `46.67%` Top-1 / `72.59%` Top-5 | `98.52%` / `100.00%` | **`98.52%` Top-1 (`133 / 135`) / `100.00%` Top-5** | **`2.11x` Top-1 accuracy (`11.1 ms/word`)** |
+| **TRSpell10 Noisy Web Benchmark (`n = 1,500`)** | `63.60%` Top-1 / `85.20%` Top-5 | `66.07%` / `87.40%` | **`69.73%` Top-1 / `91.73%` Top-5** | **`+6.13 pp` Top-1 & `+6.53 pp` Top-5 (`63.0 ms/w`)** |
 
 ---
 
@@ -63,10 +63,10 @@ We ran `ZemberekJavaCorpusEval` (Zemberek Java `0.20.1` `TurkishMorphology` + st
 
 Every unique word was partitioned into **List 1 (Zemberek-Solved: `1,606,823` types | `202,277,019` tokens)** and **List 2 (Zemberek-Unsolved: `565,283` types | `2,493,800` tokens)** and checked through Chromium's exact C++ `HunspellEngine` against both `tr-TR-5-0.bdic` and `tr-TR-4-0.bdic`:
 
-| Zemberek Java `0.20.1` Bucket | Unique Types | Running Tokens | **New `tr-TR-5-0.bdic` (`2.85 MB`) Accepted** | **Legacy `tr-TR-4-0.bdic` (`9.64 MB`) Accepted** | Key Takeaway |
+| Zemberek Java `0.20.1` Bucket | Unique Types | Running Tokens | **New `tr-TR-5-0.bdic` (`2.27 MB`) Accepted** | **Legacy `tr-TR-4-0.bdic` (`9.64 MB`) Accepted** | Key Takeaway |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | **List 1 (All Zemberek-Solved)** | `1,606,823` | `202,277,019` | **`98.82%` tokens** (**`99.24%` Formal** / **`81.87%` types**) | `95.43%` tokens (`93.95%` Formal / `57.42%` types) | **`+24.45 pp` more solved types** |
-| **↳ 1A. `STRICT_SPELL_OK` (Gold Standard)** | `1,387,662` | `198,780,445` | **`99.76%` tokens** (**`99.80%` Formal** / **`91.75%` types**) | `96.97%` tokens (`95.39%` Formal / `66.03%` types) | **`23.4x` fewer Formal false underlines (`+356,907` types)** |
+| **↳ 1A. `STRICT_SPELL_OK` (Gold Standard)** | `1,387,662` | `198,780,445` | **`99.76%` tokens** (**`99.80%` Formal** / **`91.75%` types**) | `96.97%` tokens (`95.39%` Formal / `66.03%` types) | **`23.4x` fewer Formal false underlines (`+356,904` types)** |
 | **↳ 1B. `CASE_OR_APOS_ONLY`** | `104,969` | `2,260,931` | `36.86%` tokens (`19.25%` Forum / `14.94%` types) | `11.18%` tokens (`6.97%` Forum / `4.96%` types) | Rejects `80.8%` of forum casing/apostrophe errors |
 | **↳ 1C. `EXT_OR_INFORMAL`** | `22,126` | `670,023` | **`93.46%` Formal** / **`47.08%` Forum** (`52.9%` rej) | `3.21%` Formal / `2.64%` Forum | Accepts `Dışişleri`/`çevrimiçi`; rejects `birşey`/`herşey`/`orjinal` |
 | **↳ 1D. `DYNAMIC_RUNTIME`** | `92,066` | `565,620` | **`58.96%` tokens** (**`61.33%` Formal**) | `1.01%` tokens (`1.08%` Formal) | Static numeric/alphanumeric/proper stems cover `61.3%` of dynamic tokens |

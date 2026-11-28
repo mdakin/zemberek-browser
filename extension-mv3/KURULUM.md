@@ -32,6 +32,9 @@ Bu klasördeki **`zemberek-chrome-extension-v0.2.9.zip`** paketi, Zemberek'in Ru
    - Yan panelde birincil satırdaki **Düzelt**, **Deasciify**, **Kopyala** ve **Temizle** düğmelerini veya altındaki **Gelişmiş** satırından **Denetle** ve **Çözümle** (cümle içi biçimbilimsel çözümleme + belirsizlik giderme) özelliklerini test edin.
 4. **Eklenti Ayarları (`Options`):**
    - Popup sağ üstündeki veya Yan Panel **Gelişmiş** satırı sağındaki **⚙️ Ayarlar** simgesinden **Motor Modu** (`Studio` / `Core Lite`), **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması, Chrome alt çizgi gizleme ve **Özel Sözlük** kelime yönetimi seçeneklerine ulaşabilirsiniz.
+5. **Uygunsuz / Argo Öneri Koruması ve Ayırıcı İşaret Sadakati (`v0.2.9`):**
+   - **`RootAttribute::Vulgar` Öneri Filtresi:** Yazım önerilerinde, ASCII tamamlamada (**Deasciify**, ör. `sikildi → sıkıldı`, `tasak → taslak`) ve bağlamsal düzeltmede (**Düzelt**) argo/küfürlü sözcükler hiçbir zaman öneri olarak üretilmez; buna karşılık kullanıcının bilerek ve doğru harflerle yazdığı kelimeler gereksiz yere hatalı işaretlenmez.
+   - **Çözümle Kipinde Türkçe Harf Sadakati:** Yan Panel **Çözümle** işlevi metni önce katı Türkçe ortografiyle çözümler ve yalnızca bilinmeyen kelimelerde günlük/konuşma dili eklerine başvurur (`ignore_diacritics = false`); böylece açıkça yazılmış `ı/i`, `o/ö`, `u/ü` harfleri (ör. `elmanın suyunu sık.`) başka köklere kaymaz.
 
 ---
 

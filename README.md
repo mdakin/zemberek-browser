@@ -6,10 +6,10 @@ Browser extensions, zero-copy Rust + WebAssembly Turkish NLP engine, and modern 
 
 - **[`extension-mv3/`](extension-mv3/) — Zemberek Turkish Writing Assistant (Manifest V3, `v0.2.9`):**
   - 100% offline, zero-network Turkish spellchecker, clitic (`-de/-da`, `mi`, `ki`) split/merge detector, contextual normalizer, deasciifier, and morphological studio for Chrome, Edge, Brave, and Chromium browsers.
-  - Non-destructive `CSS.highlights` + Shadow-DOM `<textarea>` mirror overlays, automatic native browser spellcheck coexistence, 3-layer per-sentence non-Turkish language gating, and inflected custom user dictionary (`DynamicStemTrie`).
+  - Non-destructive `CSS.highlights` + Shadow-DOM `<textarea>` mirror overlays, automatic native browser spellcheck coexistence, 3-layer per-sentence non-Turkish language gating, `RootAttribute::Vulgar` suggestion/deasciify/normalize guards, diacritic-preserving sentence disambiguation, and inflected custom user dictionary (`DynamicStemTrie`).
   - Guides: [`extension-mv3/KURULUM.md`](extension-mv3/KURULUM.md) | [`extension-mv3/CHROMEWEBSTORE.md`](extension-mv3/CHROMEWEBSTORE.md) | [`PRIVACY.md`](PRIVACY.md)
 - **[`hunspell-tr/`](hunspell-tr/) — Modern Chromium & Hunspell Turkish Dictionary (`tr-TR-5-0.bdic`):**
-  - Compiles Zemberek's 2026 lexicon and morphotactics into standard Hunspell (`tr-TR.aff`, `tr-TR.dic`) and Chromium BDict (`tr-TR-5-0.bdic`, `2.85 MB`), verified bit-exact with Chromium `convert_dict` and live headless Chrome.
+  - Compiles Zemberek's 2026 lexicon and morphotactics into standard Hunspell (`tr-TR.aff`, `tr-TR.dic`) and Chromium BDict (`tr-TR-5-0.bdic`, `2.27 MB` — `76.4%` smaller & `34.8%` lower total RSS than Legacy `tr-TR-4-0.bdic`, `59 ms` init, `+8.8 MiB` heap RSS), verified bit-exact with Chromium `convert_dict` and live headless Chrome.
   - Design & benchmarks: [`hunspell-tr/IMPLEMENTATION_PLAN.md`](hunspell-tr/IMPLEMENTATION_PLAN.md)
 - **[`crates/`](crates/) — Zero-Dependency `#![no_std]` Rust + WebAssembly Engine:**
   - `zemberek-pack`: 64-byte-aligned zero-copy `.zmbk` container, `MultiLevelMphf`, `CleanWordLm`, `StemTrie`, `EndingTrie`, and front-coded CSR tables.
@@ -19,7 +19,7 @@ Browser extensions, zero-copy Rust + WebAssembly Turkish NLP engine, and modern 
   - `zemberek-spell`: Error-tolerant CSR stem+ending spellchecker ranked by `CleanWordLm`.
   - `zemberek-deasc`: 2-pass SOV `LatticeDeasciifier` + `CircumflexMode`.
   - `zemberek-norm`: `SpanLatticePerceptronNormalizer` emitting categorized `SpanIssue` diagnostics.
-  - `zemberek-wasm`: Streaming `.zmbk` loader, bounded caches, and binary UTF-16 IPC ABI (`330 KiB` gzipped Wasm).
+  - `zemberek-wasm`: Streaming `.zmbk` loader, bounded caches, and binary UTF-16 IPC ABI (`333 KiB` gzipped Wasm).
   - Architecture & parity gates: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
 
 ## Quick Start
