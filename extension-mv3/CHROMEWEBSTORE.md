@@ -72,6 +72,7 @@ Turkish
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.9 | 2026-11-28 | Synced `RootAttribute::Vulgar` guards across spellchecker, lattice deasciifier, and normalizer so vulgar words are never suggested or synthesized from ASCII input (e.g. `sikildi -> sıkıldı`), and preserved explicit Turkish diacritics during Side Panel morphological disambiguation (`zmbk_analyze_disambiguate`). | Draft |
 | 0.2.8 | 2026-11-28 | Simplified Popup by moving Custom Dictionary (`Özel Sözlük`) to Extension Settings, split Side Panel `Denetle`/`Çözümle` into a dedicated `Gelişmiş` row so Copy/Clear never wrap, removed duplicate Side Panel subheader, and shortened extension header name to `Zemberek Türkçe Asistan`. | Draft |
 | 0.2.7 | 2026-11-28 | Redesigned Popup, Side Panel, Options, and in-page suggestion card/snackbar with native Google Material Design 3 styling (light/dark tokens, outlined pill buttons without default green fill, Material 3 switches) and accessible contrast. | Draft |
 | 0.2.6 | 2026-11-27 | Hardened 3-layer on-device language gate for mixed Turkish/foreign paragraphs, ASCII Turkish homograph protection, and single-word typo detection. | Draft |

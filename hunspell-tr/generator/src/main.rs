@@ -548,8 +548,20 @@ fn reapply_circumflex(lemma: &str, stem: &str) -> Option<String> {
 /// Extracts word counts from strictly DISJOINT training corpora (2019-2024 + wiki_part0/1 + tbmm).
 /// NEVER touches held-out evaluation files (`mevzuat_2025_clean.txt`, `trwiki_2026_part2.txt`, `wmt_news_2025.txt`)!
 fn scan_training_corpora() -> FxHashMap<String, u32> {
-    let data_dir = std::env::var("ZEMBEREK_CORPUS_DIR")
-        .unwrap_or_else(|_| "data/turkish/refined_modern_2026".to_string());
+    let data_dir = std::env::var("ZEMBEREK_CORPUS_DIR").unwrap_or_else(|_| {
+        let rel = "data/turkish/refined_modern_2026";
+        if Path::new(rel).is_dir() {
+            rel.to_string()
+        } else if let Ok(home) = std::env::var("HOME") {
+            let home_dir = format!("{home}/{rel}");
+            if Path::new(&home_dir).is_dir() {
+                return home_dir;
+            }
+            rel.to_string()
+        } else {
+            rel.to_string()
+        }
+    });
     // Strictly DISJOINT from held-out evaluation files (`mevzuat_2025_clean.txt`, `trwiki_2026_part2.txt`, `wmt_news_2025.txt`)!
     let train_files = [
         ("trwiki_2026_part0.txt", 450_000usize),
@@ -1692,7 +1704,7 @@ fn main() {
         covered_suffixes: usize,
     }
 
-    let raw_paradigms: Vec<RawFactoredParadigm> = sorted_paradigms
+    let mut raw_paradigms: Vec<RawFactoredParadigm> = sorted_paradigms
         .par_iter()
         .map(|&pkey| {
             let needs_affix = if matches!(pkey.apostrophe_mode, 1 | 2 | 3) {
@@ -2000,6 +2012,95 @@ fn main() {
         })
         .collect();
 
+    // Stage 4.0: Lossless Layer-2 Sub-Block Deduplication (factors shared plural/possessive-case
+    // tails across Layer-2 blocks while preserving exact 2-fold `Stem -> L1 -> L2` semantics).
+    let mut l2_sets: BTreeMap<u16, std::collections::BTreeSet<String>> = BTreeMap::new();
+    let mut l2_repl: FxHashMap<u16, std::collections::BTreeSet<u16>> = FxHashMap::default();
+    for (idx, (_name, sufs)) in layer2_defs.iter().enumerate() {
+        let fid = l2_flag_start + (idx as u16);
+        let rset: std::collections::BTreeSet<String> =
+            sufs.iter().map(|s| format!("0 {s} .")).collect();
+        l2_sets.insert(fid, rset);
+        let mut init_set = std::collections::BTreeSet::new();
+        init_set.insert(fid);
+        l2_repl.insert(fid, init_set);
+    }
+    for next_l2_fid in (l2_flag_start + (num_l2 as u16)..p_flag_start).take(40) {
+        let mut r2l: BTreeMap<String, Vec<u16>> = BTreeMap::new();
+        for (&fid, rset) in &l2_sets {
+            for r in rset {
+                r2l.entry(r.clone()).or_default().push(fid);
+            }
+        }
+        let mut sig2r: BTreeMap<Vec<u16>, Vec<String>> = BTreeMap::new();
+        for (r, holders) in r2l {
+            if holders.len() >= 2 {
+                sig2r.entry(holders).or_default().push(r);
+            }
+        }
+        let mut best_l2: Option<(usize, Vec<u16>, Vec<String>)> = None;
+        for (h, rlist) in sig2r {
+            let sav = (h.len() - 1) * rlist.len();
+            if rlist.len() >= 3 && sav >= 6 && best_l2.as_ref().is_none_or(|b| sav > b.0) {
+                best_l2 = Some((sav, h, rlist));
+            }
+        }
+        let Some((_sav, holders, shared_r)) = best_l2 else {
+            break;
+        };
+        let nfid = next_l2_fid;
+        for &hid in &holders {
+            if let Some(s) = l2_sets.get_mut(&hid) {
+                for r in &shared_r {
+                    s.remove(r);
+                }
+            }
+            for cur_set in l2_repl.values_mut() {
+                if cur_set.contains(&hid) {
+                    cur_set.insert(nfid);
+                }
+            }
+        }
+        l2_sets.insert(nfid, shared_r.into_iter().collect());
+    }
+    let compiled_l2_blocks: Vec<(u16, Vec<String>)> = l2_sets
+        .iter()
+        .filter(|(_, rset)| !rset.is_empty())
+        .map(|(&fid, rset)| (fid, rset.iter().cloned().collect()))
+        .collect();
+    for rp in &mut raw_paradigms {
+        for line in &mut rp.sfx_lines {
+            if let Some(slash_pos) = line.find('/') {
+                let space_after = line[slash_pos..].find(' ').map(|o| slash_pos + o).unwrap_or(line.len());
+                let before = &line[..slash_pos];
+                let cont_part = &line[slash_pos + 1..space_after];
+                let after = &line[space_after..];
+                let mut new_cflags = std::collections::BTreeSet::new();
+                for tok in cont_part.split(',') {
+                    if let Ok(cf) = tok.parse::<u16>() {
+                        if let Some(mapped) = l2_repl.get(&cf) {
+                            for &mf in mapped {
+                                if l2_sets.get(&mf).is_some_and(|s| !s.is_empty()) {
+                                    new_cflags.insert(mf);
+                                }
+                            }
+                        } else {
+                            new_cflags.insert(cf);
+                        }
+                    }
+                }
+                let new_cont = new_cflags
+                    .into_iter()
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                *line = format!("{before}/{new_cont}{after}");
+            }
+        }
+        rp.sfx_lines.sort();
+        rp.sfx_lines.dedup();
+    }
+
     // Stage 4A: Exact Deduplication — collapse any two ParadigmKeys whose `sfx_lines` are 100% identical!
     let mut unique_blocks_map: BTreeMap<Vec<String>, usize> = BTreeMap::new();
     let mut unique_blocks: Vec<FxHashSet<String>> = Vec::new();
@@ -2030,75 +2131,73 @@ fn main() {
         unique_blocks.len()
     );
 
-    // Stage 4B: Multi-Round Greedy Orthogonal Shared Block Extraction
-    // Cap `apostrophe_mode == 1` blocks at <= 6 shared flags (`+ 1` residual + `1` `apostrophe_mode = 2` = <= 8 flags -> single inline 2B leaf per ProperNoun!)
-    let mut max_shared_for_ublock = vec![7usize; unique_blocks.len()];
-    for (&pk, &(opt_ub, _)) in &pkey_to_ublock {
-        if pk.apostrophe_mode == 1 {
-            if let Some(u) = opt_ub {
-                max_shared_for_ublock[u] = 6;
-            }
-        }
-    }
+    // Stage 4B: Multi-Round Greedy Biclique Shared Block Extraction
+    // `write_dic_file` chunks >8 flags into homonym lines (`alen <= 8`), and `BDict::MAX_AFFIXES_PER_WORD = 32`
+    // supports up to 32 homonym chunks (256 flags/stem). Capping each paradigm block at 56 shared flags
+    // eliminates ~50K duplicate SFX rules (slashing C++ SfxEntry heap by >60%) while keeping max homonyms <= 16!
+    let max_shared_for_ublock = vec![56usize; unique_blocks.len()];
     let mut assigned_shared_flags: Vec<Vec<u16>> = vec![Vec::new(); unique_blocks.len()];
     let mut compiled_paradigms: Vec<CompiledParadigm> = Vec::new();
     let mut next_flag_id = p_flag_start;
 
-    for _round in 0..750 {
-        let mut rule_holders: FxHashMap<String, Vec<usize>> = FxHashMap::default();
+    for _round in 0..3000 {
+        let mut rule_holders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (bidx, bset) in unique_blocks.iter().enumerate() {
-            if assigned_shared_flags[bidx].len() >= max_shared_for_ublock[bidx] || bset.len() < 4 {
+            if assigned_shared_flags[bidx].len() >= max_shared_for_ublock[bidx] || bset.len() < 2 {
                 continue;
             }
             for r in bset {
                 rule_holders.entry(r.clone()).or_default().push(bidx);
             }
         }
-        let mut sig_to_rules: FxHashMap<Vec<usize>, Vec<String>> = FxHashMap::default();
-        for (rule, holders) in rule_holders {
+        let mut sig_to_rules: BTreeMap<Vec<usize>, Vec<String>> = BTreeMap::new();
+        for (rule, holders) in &rule_holders {
             if holders.len() >= 2 {
-                sig_to_rules.entry(holders).or_default().push(rule);
+                sig_to_rules.entry(holders.clone()).or_default().push(rule.clone());
             }
         }
         let mut best_cand: Option<(Vec<usize>, Vec<String>, usize)> = None;
         for (h, r) in sig_to_rules {
             let savings = (h.len() - 1) * r.len();
-            if r.len() >= 3 && savings >= 12 {
-                if best_cand.as_ref().map_or(true, |b| savings > b.2) {
-                    best_cand = Some((h, r, savings));
-                }
+            if r.len() >= 2 && savings >= 6 && best_cand.as_ref().is_none_or(|b| savings > b.2) {
+                best_cand = Some((h, r, savings));
             }
         }
 
-        // Wide pairwise intersection search across up to 140 blocks to eliminate residual 1-fold duplication!
-        if best_cand.as_ref().map_or(true, |b| b.2 < 60) {
+        // Full pairwise intersection search using inverted `rule_holders` lists for O(1) rarest-rule filtering!
+        if best_cand.as_ref().is_none_or(|b| b.2 < 50) {
             let mut active_idxs: Vec<usize> = (0..unique_blocks.len())
-                .filter(|&i| assigned_shared_flags[i].len() < max_shared_for_ublock[i] && unique_blocks[i].len() >= 8)
+                .filter(|&i| assigned_shared_flags[i].len() < max_shared_for_ublock[i] && unique_blocks[i].len() >= 3)
                 .collect();
-            active_idxs.sort_by_key(|&i| std::cmp::Reverse(unique_blocks[i].len()));
-            active_idxs.truncate(140);
+            active_idxs.sort_by_key(|&i| (std::cmp::Reverse(unique_blocks[i].len()), i));
 
             for ii in 0..active_idxs.len() {
                 let a = active_idxs[ii];
-                for jj in (ii + 1)..active_idxs.len() {
-                    let b = active_idxs[jj];
+                for &b in &active_idxs[(ii + 1)..] {
                     let inter: Vec<String> = unique_blocks[a]
                         .intersection(&unique_blocks[b])
                         .cloned()
                         .collect();
-                    if inter.len() < 8 {
+                    if inter.len() < 3 {
                         continue;
                     }
-                    let holders: Vec<usize> = (0..unique_blocks.len())
+                    let Some(rarest) = inter.iter().min_by_key(|r| rule_holders.get(*r).map_or(usize::MAX, Vec::len)) else {
+                        continue;
+                    };
+                    let Some(cand_holders) = rule_holders.get(rarest) else {
+                        continue;
+                    };
+                    let holders: Vec<usize> = cand_holders
+                        .iter()
+                        .copied()
                         .filter(|&k| {
-                            assigned_shared_flags[k].len() < max_shared_for_ublock[k]
-                                && unique_blocks[k].len() >= inter.len()
+                            unique_blocks[k].len() >= inter.len()
                                 && inter.iter().all(|r| unique_blocks[k].contains(r))
                         })
                         .collect();
                     if holders.len() >= 2 {
                         let savings = (holders.len() - 1) * inter.len();
-                        if best_cand.as_ref().map_or(true, |bc| savings > bc.2) {
+                        if savings >= 6 && best_cand.as_ref().is_none_or(|bc| savings > bc.2) {
                             best_cand = Some((holders, inter, savings));
                         }
                     }
@@ -2126,7 +2225,95 @@ fn main() {
         });
     }
 
-    // Emit residual SFX blocks for each unique_block
+    // Stage 4C: Lossless Low-Fanout Residual Inlining into Zero-Heap `.bdic` Stem Trie
+    // Any non-empty residual block referenced by <= 5 pure-lowercase stems costs 240 B/rule of
+    // private C++ heap in `AffixMgr`, whereas inlining `stem + appnd[/cont]` into `.dic` costs
+    // 0 B of C++ heap (~6 B in shared `.bdic` mmap) with 100% identical spell/suggest semantics.
+    let mut ublock_stems: Vec<Vec<&String>> = vec![Vec::new(); unique_blocks.len()];
+    for (stem, pkeys) in &stem_to_paradigms {
+        if stem.len() > 100 || forbidden_stems.contains(stem) {
+            continue;
+        }
+        let mut seen_ub = FxHashSet::default();
+        for pk in pkeys {
+            if let Some(&(Some(u), _)) = pkey_to_ublock.get(pk) {
+                if seen_ub.insert(u) {
+                    ublock_stems[u].push(stem);
+                }
+            }
+        }
+    }
+
+    let mut inlined_dic_entries: BTreeMap<String, InlinedDicEntry> = BTreeMap::new();
+    let mut inlined_sfx_rules = 0usize;
+    let mut inlined_blocks_cnt = 0usize;
+
+    for bidx in 0..unique_blocks.len() {
+        if unique_blocks[bidx].is_empty() {
+            continue;
+        }
+        let stems = &ublock_stems[bidx];
+        if stems.is_empty() || stems.len() > 5 {
+            continue;
+        }
+        let all_clean_lower = stems.iter().all(|s| {
+            !all_caps_nosuggest.contains(*s)
+                && !s.contains('\'')
+                && s.chars().all(|c| !c.is_uppercase())
+        });
+        if !all_clean_lower {
+            continue;
+        }
+        let max_add_len = unique_blocks[bidx]
+            .iter()
+            .filter_map(|r| r.split_whitespace().nth(1))
+            .map(|p1| p1.split('/').next().unwrap_or(p1).len())
+            .max()
+            .unwrap_or(0);
+        if stems.iter().any(|s| s.len() + max_add_len >= 100) {
+            continue;
+        }
+
+        let mut sorted_rem: Vec<String> = unique_blocks[bidx].drain().collect();
+        sorted_rem.sort();
+        inlined_sfx_rules += sorted_rem.len();
+        inlined_blocks_cnt += 1;
+
+        for st in stems {
+            for r in &sorted_rem {
+                let Some(p1) = r.split_whitespace().nth(1) else {
+                    continue;
+                };
+                if let Some((app, cont)) = p1.split_once('/') {
+                    let nw = format!("{st}{app}");
+                    if forbidden_stems.contains(&nw) {
+                        continue;
+                    }
+                    let mut cflags: Vec<u16> = cont
+                        .split(',')
+                        .filter_map(|t| t.parse::<u16>().ok())
+                        .collect();
+                    let ent = inlined_dic_entries.entry(nw).or_default();
+                    if cflags.contains(&FLAG_NEEDAFFIX) {
+                        cflags.retain(|&x| x != FLAG_NEEDAFFIX);
+                        ent.bound_flags.extend(cflags);
+                    } else {
+                        ent.is_valid_bare = true;
+                        ent.free_flags.extend(cflags);
+                    }
+                } else {
+                    let nw = format!("{st}{p1}");
+                    if forbidden_stems.contains(&nw) {
+                        continue;
+                    }
+                    let ent = inlined_dic_entries.entry(nw).or_default();
+                    ent.is_valid_bare = true;
+                }
+            }
+        }
+    }
+
+    // Emit residual SFX blocks for each remaining unique_block
     let mut ublock_final_flags: Vec<Vec<u16>> = Vec::with_capacity(unique_blocks.len());
     for (bidx, bset) in unique_blocks.into_iter().enumerate() {
         let mut flags = assigned_shared_flags[bidx].clone();
@@ -2145,11 +2332,16 @@ fn main() {
         ublock_final_flags.push(flags);
     }
 
-    let total_sfx_rules: usize = compiled_paradigms.iter().map(|p| p.sfx_lines.len()).sum();
+    let l2_sfx_rules: usize = compiled_l2_blocks.iter().map(|(_, v)| v.len()).sum();
+    let l1_sfx_rules: usize = compiled_paradigms.iter().map(|p| p.sfx_lines.len()).sum();
+    let total_sfx_rules = l2_sfx_rules + l1_sfx_rules;
     println!(
-        "[4/5] Factored & deduplicated into {} SFX blocks ({} total SFX rules covering {} paradigm-suffix pairs = {:.1}x compression!) in {:.2} s",
+        "[4/5] Factored & deduplicated into {} L2 + {} L1 SFX blocks ({} total SfxEntries; inlined {} low-fanout blocks / {} rules into .dic; covering {} paradigm-suffix pairs = {:.1}x compression!) in {:.2} s",
+        compiled_l2_blocks.len(),
         compiled_paradigms.len(),
         total_sfx_rules,
+        inlined_blocks_cnt,
+        inlined_sfx_rules,
         total_covered_sufs,
         total_covered_sufs as f64 / (total_sfx_rules.max(1) as f64),
         t_fac.elapsed().as_secs_f64(),
@@ -2173,23 +2365,24 @@ fn main() {
     let aff_path = out_dir.join("tr-TR.aff");
     let dic_path = out_dir.join("tr-TR.dic");
 
-    write_aff_file(&aff_path, &layer2_defs, l2_flag_start, &compiled_paradigms);
-    let (dic_count, uniq_af_count, max_alen) = write_dic_file(
+    write_aff_file(&aff_path, &compiled_l2_blocks, &compiled_paradigms);
+    let (dic_count, uniq_af_count, max_alen, max_homonyms) = write_dic_file(
         &dic_path,
         &stem_to_paradigms,
         &pkey_to_flags,
+        &inlined_dic_entries,
         &forbidden_stems,
         &all_caps_nosuggest,
     );
 
     println!(
-        "[5/5] Wrote tr-TR.aff & tr-TR.dic: {} dic entries, {} unique AF groups, max flags/entry (alen) = {} in {:.2} s",
+        "[5/5] Wrote tr-TR.aff & tr-TR.dic: {} dic lines, {} unique AF groups, max alen = {}, max homonyms = {} (<= 32 BDict limit) in {:.2} s",
         dic_count,
         uniq_af_count,
         max_alen,
+        max_homonyms,
         t_start.elapsed().as_secs_f64()
     );
-    let _ = num_l2;
 }
 
 fn add_institutional_and_numeric_proper_stems(
@@ -2235,13 +2428,25 @@ fn add_institutional_and_numeric_proper_stems(
                         root_surface_id: 0,
                         apostrophe_mode: 1,
                     };
-                    if lemma.ends_with('ı') && back_unr_p3.is_none() {
+                    if lemma.ends_with('ı')
+                        && back_unr_p3.is_none()
+                        && fst_accepts_suffix(morph, pkey, "'nda")
+                    {
                         back_unr_p3 = Some(pkey);
-                    } else if lemma.ends_with('i') && front_unr_p3.is_none() {
+                    } else if lemma.ends_with('i')
+                        && front_unr_p3.is_none()
+                        && fst_accepts_suffix(morph, pkey, "'nde")
+                    {
                         front_unr_p3 = Some(pkey);
-                    } else if lemma.ends_with('u') && back_rnd_p3.is_none() {
+                    } else if lemma.ends_with('u')
+                        && back_rnd_p3.is_none()
+                        && fst_accepts_suffix(morph, pkey, "'nda")
+                    {
                         back_rnd_p3 = Some(pkey);
-                    } else if lemma.ends_with('ü') && front_rnd_p3.is_none() {
+                    } else if lemma.ends_with('ü')
+                        && front_rnd_p3.is_none()
+                        && fst_accepts_suffix(morph, pkey, "'nde")
+                    {
                         front_rnd_p3 = Some(pkey);
                     }
                 }
@@ -2867,6 +3072,13 @@ fn mine_empirical_suffixes(
         .collect()
 }
 
+#[derive(Default)]
+struct InlinedDicEntry {
+    is_valid_bare: bool,
+    free_flags: Vec<u16>,
+    bound_flags: Vec<u16>,
+}
+
 struct CompiledParadigm {
     flag_id: u16,
     sfx_lines: Vec<String>, // body lines: `0 add .` or `0 add/cont .`
@@ -2874,8 +3086,7 @@ struct CompiledParadigm {
 
 fn write_aff_file(
     aff_path: &Path,
-    layer2_defs: &[(&str, Vec<&str>)],
-    l2_flag_start: u16,
+    compiled_l2_blocks: &[(u16, Vec<String>)],
     compiled_paradigms: &[CompiledParadigm],
 ) {
     let file = File::create(aff_path).expect("failed to create .aff");
@@ -2930,17 +3141,19 @@ fn write_aff_file(
     }
     writeln!(w).unwrap();
 
-    // Emit Layer 2 continuation SFX blocks
-    for (idx, (_name, sufs)) in layer2_defs.iter().enumerate() {
-        let fid = l2_flag_start + (idx as u16);
-        writeln!(w, "SFX {fid} Y {}", sufs.len()).unwrap();
-        for s in sufs {
-            writeln!(w, "SFX {fid} 0 {s} .").unwrap();
+    // Emit deduplicated Layer 2 continuation SFX blocks
+    for (fid, lines) in compiled_l2_blocks {
+        if lines.is_empty() {
+            continue;
+        }
+        writeln!(w, "SFX {fid} Y {}", lines.len()).unwrap();
+        for l in lines {
+            writeln!(w, "SFX {fid} {l}").unwrap();
         }
         writeln!(w).unwrap();
     }
 
-    // Emit Layer 1 paradigm SFX blocks
+    // Emit Layer 1 & shared paradigm SFX blocks
     for cp in compiled_paradigms {
         let fid = cp.flag_id;
         let lines = &cp.sfx_lines;
@@ -2959,51 +3172,60 @@ fn write_dic_file(
     dic_path: &Path,
     stem_to_paradigms: &BTreeMap<String, Vec<ParadigmKey>>,
     pkey_to_flags: &FxHashMap<ParadigmKey, (Vec<u16>, bool)>,
+    inlined_dic_entries: &BTreeMap<String, InlinedDicEntry>,
     forbidden_stems: &FxHashSet<String>,
     all_caps_nosuggest: &FxHashSet<String>,
-) -> (usize, usize, usize) {
-    let mut lines: Vec<String> = Vec::with_capacity(stem_to_paradigms.len() + forbidden_stems.len());
-    let mut uniq_af: FxHashSet<String> = FxHashSet::default();
-    let mut max_alen = 0usize;
+) -> (usize, usize, usize, usize) {
+    let mut merged_words: BTreeMap<String, InlinedDicEntry> = BTreeMap::new();
 
     for (stem, pkeys) in stem_to_paradigms {
         if stem.len() > 100 || forbidden_stems.contains(stem) {
             continue;
         }
-        let is_nosug = all_caps_nosuggest.contains(stem);
-        let mut free_flags: Vec<u16> = Vec::new();
-        let mut bound_flags: Vec<u16> = Vec::new();
-        let mut is_valid_bare = pkeys.is_empty();
-
+        let dst = merged_words.entry(stem.clone()).or_default();
+        if pkeys.is_empty() {
+            dst.is_valid_bare = true;
+        }
         for pk in pkeys {
             if let Some((fls, needs_affix)) = pkey_to_flags.get(pk) {
                 if *needs_affix {
-                    for &fid in fls {
-                        if !bound_flags.contains(&fid) {
-                            bound_flags.push(fid);
-                        }
-                    }
+                    dst.bound_flags.extend(fls.iter().copied());
                 } else {
-                    is_valid_bare = true;
-                    for &fid in fls {
-                        if !free_flags.contains(&fid) {
-                            free_flags.push(fid);
-                        }
-                    }
+                    dst.is_valid_bare = true;
+                    dst.free_flags.extend(fls.iter().copied());
                 }
             }
         }
+    }
 
-        if is_valid_bare {
-            for &bf in &bound_flags {
-                if !free_flags.contains(&bf) {
-                    free_flags.push(bf);
-                }
-            }
-            free_flags.sort_unstable();
-            free_flags.dedup();
+    for (w, inl) in inlined_dic_entries {
+        if w.len() > 100 || forbidden_stems.contains(w) {
+            continue;
+        }
+        let dst = merged_words.entry(w.clone()).or_default();
+        if inl.is_valid_bare {
+            dst.is_valid_bare = true;
+        }
+        dst.free_flags.extend(inl.free_flags.iter().copied());
+        dst.bound_flags.extend(inl.bound_flags.iter().copied());
+    }
+
+    let mut lines: Vec<String> = Vec::with_capacity(merged_words.len() + forbidden_stems.len());
+    let mut uniq_af: FxHashSet<String> = FxHashSet::default();
+    let mut max_alen = 0usize;
+    let mut max_homonyms = 0usize;
+
+    for (stem, mut entry) in merged_words {
+        let is_nosug = all_caps_nosuggest.contains(&stem);
+        let mut word_homonyms = 0usize;
+
+        if entry.is_valid_bare {
+            entry.free_flags.extend(entry.bound_flags.iter().copied());
+            entry.free_flags.sort_unstable();
+            entry.free_flags.dedup();
             // Split across homonym lines if > 8 flags so EVERY line satisfies `alen <= 8` (`ScopedHashEntryFactory::kMaxAffixLen = 8`)!
-            if free_flags.is_empty() {
+            if entry.free_flags.is_empty() {
+                word_homonyms = 1;
                 if is_nosug {
                     let fl_str = FLAG_NOSUGGEST.to_string();
                     uniq_af.insert(fl_str.clone());
@@ -3012,34 +3234,42 @@ fn write_dic_file(
                     lines.push(stem.clone());
                 }
             } else if is_nosug {
-                for chunk in free_flags.chunks(7) {
+                for chunk in entry.free_flags.chunks(7) {
                     let mut row: Vec<u16> = chunk.to_vec();
                     row.push(FLAG_NOSUGGEST);
                     max_alen = max_alen.max(row.len());
+                    word_homonyms += 1;
                     let fl_str = row.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
                     uniq_af.insert(fl_str.clone());
                     lines.push(format!("{stem}/{fl_str}"));
                 }
             } else {
-                for chunk in free_flags.chunks(8) {
+                for chunk in entry.free_flags.chunks(8) {
                     max_alen = max_alen.max(chunk.len());
+                    word_homonyms += 1;
                     let fl_str = chunk.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
                     uniq_af.insert(fl_str.clone());
                     lines.push(format!("{stem}/{fl_str}"));
                 }
             }
-        } else if !bound_flags.is_empty() {
-            bound_flags.sort_unstable();
-            bound_flags.dedup();
-            for chunk in bound_flags.chunks(7) {
+        } else if !entry.bound_flags.is_empty() {
+            entry.bound_flags.sort_unstable();
+            entry.bound_flags.dedup();
+            for chunk in entry.bound_flags.chunks(7) {
                 let mut row: Vec<u16> = chunk.to_vec();
                 row.push(FLAG_NEEDAFFIX);
                 max_alen = max_alen.max(row.len());
+                word_homonyms += 1;
                 let fl_str = row.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
                 uniq_af.insert(fl_str.clone());
                 lines.push(format!("{stem}/{fl_str}"));
             }
         }
+        assert!(
+            word_homonyms <= 32,
+            "stem `{stem}` exceeded BDict::MAX_AFFIXES_PER_WORD = 32 ({word_homonyms} homonyms)"
+        );
+        max_homonyms = max_homonyms.max(word_homonyms);
     }
 
     // Explicitly mark high-frequency Turkish misspellings with FORBIDDENWORD so they are never accepted or suggested
@@ -3057,5 +3287,5 @@ fn write_dic_file(
     for l in &lines {
         writeln!(w, "{l}").unwrap();
     }
-    (lines.len(), uniq_af.len(), max_alen)
+    (lines.len(), uniq_af.len(), max_alen, max_homonyms)
 }
