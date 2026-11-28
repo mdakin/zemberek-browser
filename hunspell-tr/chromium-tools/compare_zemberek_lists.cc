@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
   std::ostringstream rep;
   rep << std::fixed << std::setprecision(2);
   rep << "\n========================================================================================\n";
-  rep << "  ZEMBEREK JAVA 0.20.1 vs. NEW tr-TR-5-0.bdic (4.30 MB) vs. LEGACY tr-TR-4-0.bdic (9.64 MB)\n";
+  rep << "  ZEMBEREK JAVA 0.20.1 vs. NEW tr-TR-5-0.bdic (2.57 MB) vs. LEGACY tr-TR-4-0.bdic (9.64 MB)\n";
   rep << "========================================================================================\n";
   rep << "Grand Total Evaluated: " << all.size() << " unique word types | " << grand_tot_tok
       << " running tokens (Formal: " << (all_solved.frm_tok + all_unsolved.frm_tok)

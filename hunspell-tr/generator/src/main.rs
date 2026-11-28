@@ -545,24 +545,56 @@ fn reapply_circumflex(lemma: &str, stem: &str) -> Option<String> {
     }
 }
 
-/// Extracts word counts from strictly DISJOINT training corpora (2019-2024 + wiki_part0/1 + tbmm).
-/// NEVER touches held-out evaluation files (`mevzuat_2025_clean.txt`, `trwiki_2026_part2.txt`, `wmt_news_2025.txt`)!
-fn scan_training_corpora() -> FxHashMap<String, u32> {
-    let data_dir = std::env::var("ZEMBEREK_CORPUS_DIR").unwrap_or_else(|_| {
-        let rel = "data/turkish/refined_modern_2026";
-        if Path::new(rel).is_dir() {
-            rel.to_string()
-        } else if let Ok(home) = std::env::var("HOME") {
-            let home_dir = format!("{home}/{rel}");
-            if Path::new(&home_dir).is_dir() {
-                return home_dir;
-            }
-            rel.to_string()
-        } else {
-            rel.to_string()
+fn resolve_corpus_root() -> std::path::PathBuf {
+    if let Ok(r) = std::env::var("TURKISH_CORPUS_ROOT") {
+        let p = std::path::PathBuf::from(r);
+        if p.is_dir() {
+            return p;
         }
+    }
+    if Path::new("data/turkish").is_dir() {
+        return std::path::PathBuf::from("data/turkish");
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let hp = std::path::PathBuf::from(format!("{home}/data/turkish"));
+        if hp.is_dir() {
+            return hp;
+        }
+    }
+    std::path::PathBuf::from("data/turkish")
+}
+
+/// Loads leak-free word frequencies across 1.61B train-only formal Turkish tokens
+/// (`lexicon_mining/formal_word_freqs_min2.tsv`), falling back to `derived/refined_modern_2026` if absent.
+/// NEVER touches `eval_vault/` (`mevzuat_2025_clean.txt`, `trwiki_2026_part2_eval.txt`, `wmt_news_2025.txt`)!
+fn scan_training_corpora() -> FxHashMap<String, u32> {
+    let corpus_root = resolve_corpus_root();
+    let precomputed = corpus_root.join("lexicon_mining/formal_word_freqs_min2.tsv");
+    if precomputed.is_file() && std::env::var("ZEMBEREK_CORPUS_DIR").is_err() {
+        let mut map = FxHashMap::default();
+        map.reserve(4_000_000);
+        let file = File::open(&precomputed).expect("open formal_word_freqs_min2.tsv");
+        let reader = BufReader::with_capacity(1 << 22, file);
+        for line_res in reader.lines() {
+            let Ok(line) = line_res else { continue };
+            let mut it = line.split('\t');
+            let Some(tok) = it.next() else { continue };
+            let Some(cnt_s) = it.next() else { continue };
+            if let Ok(cnt) = cnt_s.parse::<u32>() {
+                map.insert(tok.to_string(), cnt);
+            }
+        }
+        return map;
+    }
+
+    let data_dir = std::env::var("ZEMBEREK_CORPUS_DIR").unwrap_or_else(|_| {
+        let derived = corpus_root.join("derived/refined_modern_2026");
+        if derived.is_dir() {
+            return derived.to_string_lossy().into_owned();
+        }
+        let legacy = corpus_root.join("refined_modern_2026");
+        legacy.to_string_lossy().into_owned()
     });
-    // Strictly DISJOINT from held-out evaluation files (`mevzuat_2025_clean.txt`, `trwiki_2026_part2.txt`, `wmt_news_2025.txt`)!
     let train_files = [
         ("trwiki_2026_part0.txt", 450_000usize),
         ("trwiki_2026_part1.txt", 400_000),
@@ -780,12 +812,30 @@ fn build_candidate_layer2_blocks() -> Vec<(&'static str, Vec<&'static str>)> {
             "müz", "müze", "müzü", "müzde", "müzden", "müzün", "müzle",
             "nüz", "nüze", "nüzü", "nüzde", "nüzden", "nüzün", "nüzle",
         ]),
+        // 4b. Verbal-Noun (`-ma/-me`, `-ılma/-ilme`, `-abilme/-ebilme`, `-tırılma/-tirilme`, `-laştırılma/-leştirilme`) Buffer Case + Possessive
+        // Deduplicated 100% into `NomBuf_*` by Stage 4.0 (0 extra SfxEntries!), while matching verbal nouns where `NomBuf_*`'s `-sınca` fails!
+        ("VNounBuf_a_ı", vec![
+            "yı", "ya", "nın", "yla",
+            "sı", "sına", "sını", "sında", "sından", "sındaki", "sıyla", "sının", "sındır",
+            "m", "ma", "mı", "mda", "mdan", "mın", "mla",
+            "mız", "mıza", "mızı", "mızda", "mızdan", "mızın", "mızla",
+            "nız", "nıza", "nızı", "nızda", "nızdan", "nızın", "nızla",
+        ]),
+        ("VNounBuf_e_i", vec![
+            "yi", "ye", "nin", "yle",
+            "si", "sine", "sini", "sinde", "sinden", "sindeki", "siyle", "sinin", "sindir",
+            "m", "me", "mi", "mde", "mden", "min", "mle",
+            "miz", "mize", "mizi", "mizde", "mizden", "mizin", "mizle",
+            "niz", "nize", "nizi", "nizde", "nizden", "nizin", "nizle",
+        ]),
         // 5. P3sg / Plural-Possessive Case tails (after `-ları/-leri` or `-sı/-si`!)
         ("P3Case_back", vec![
             "na", "nı", "nda", "ndan", "ndaki", "ndakiler", "ndakileri", "nın", "nındır", "ndadır", "ndansa", "yla", "nca",
+            "ndaydı", "ndaydım", "ndaydın", "ndaydık", "ndayız", "ndaymış",
         ]),
         ("P3Case_front", vec![
             "ne", "ni", "nde", "nden", "ndeki", "ndekiler", "ndekileri", "nin", "nindir", "ndedir", "ndense", "yle", "nce",
+            "ndeydi", "ndeydim", "ndeydin", "ndeydik", "ndeyiz", "ndeymiş",
         ]),
         // 6. Verbal Person + Copula after `-yor`
         ("VerbYor_tails", vec![
@@ -819,19 +869,19 @@ fn build_candidate_layer2_blocks() -> Vec<(&'static str, Vec<&'static str>)> {
         // 9. Verbal Future Consonant (`-acak/-ecek`) & Negative Aorist (`-maz/-mez`) tails
         ("VerbFut_back", vec![
             "sın", "sınız", "lar", "tır", "lardır", "tı", "tım", "tın", "tık", "tınız", "tılar",
-            "sa", "sam", "san", "sak", "sanız", "larsa", "mış",
+            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı", "larmış", "mış",
         ]),
         ("VerbFut_front", vec![
             "sin", "siniz", "ler", "tir", "lerdir", "ti", "tim", "tin", "tik", "tiniz", "tiler",
-            "se", "sem", "sen", "sek", "seniz", "lerse", "miş",
+            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi", "lermiş", "miş",
         ]),
         ("VerbNegAor_back", vec![
             "sın", "sınız", "lar", "dı", "dım", "dın", "dık", "dınız", "dılar",
-            "mış", "sa", "sam", "san", "sak", "sanız",
+            "mış", "mışlar", "larmış", "lardı", "larsa", "sa", "sam", "san", "sak", "sanız",
         ]),
         ("VerbNegAor_front", vec![
             "sin", "siniz", "ler", "di", "dim", "din", "dik", "diniz", "diler",
-            "miş", "se", "sem", "sen", "sek", "seniz",
+            "miş", "mişler", "lermiş", "lerdi", "lerse", "se", "sem", "sen", "sek", "seniz",
         ]),
         // 10. Verbal Aorist (`-ır/-ir/-ur/-ür/-ar/-er/-r`) tails
         ("VerbAor_a_ı", vec![
@@ -1385,7 +1435,7 @@ fn main() {
     .into_iter()
     .collect();
 
-    // Common English stopwords / ordinary words present in `proper-from-corpus.dict` that must NOT be added as Turkish proper nouns
+    // Common English stopwords / ordinary words present in `proper-from-corpus.dict` or movie/brand titles that must NOT be added as Turkish proper nouns
     let english_proper_blocklist: FxHashSet<&'static str> = [
         "the", "new", "world", "news", "show", "my", "all", "one", "in", "to", "me", "go", "up",
         "air", "red", "white", "west", "down", "next", "watch", "power", "quick", "will", "wall",
@@ -1397,6 +1447,13 @@ fn main() {
         "full", "real", "true", "dark", "hard", "fast", "last", "main", "line", "part", "case",
         "week", "point", "group", "state", "force", "order", "local", "model", "press", "media",
         "video", "music", "movie", "quote", "bi", "ks", "dd", "off",
+        "man", "men", "big", "you", "law", "cat", "dog", "boy", "girl", "old", "bad", "hot",
+        "top", "sun", "sky", "sea", "war", "art", "car", "day", "way", "out", "get", "set",
+        "put", "run", "see", "say", "end", "use", "try", "ask", "and", "for", "not", "are",
+        "but", "his", "her", "its", "our", "can", "may", "new", "young", "south", "north", "east",
+        "am", "is", "be", "do", "no", "so", "we", "he", "us", "it", "at", "on", "by", "or", "as",
+        "if", "of", "amk", "aq", "amq", "oç", "hasiktir", "hassiktir", "siktir", "sikik", "siker",
+        "ssik",
     ]
     .into_iter()
     .collect();
@@ -1409,10 +1466,43 @@ fn main() {
     .into_iter()
     .collect();
 
-    // Map each stem string -> set of ParadigmKeys (and track synthetic ALL-CAPS `İ*` stems for NOSUGGEST)
+    // Lever 3: Load 0-frequency 1-edit typo-collision "ghost stems" mined across 1.61B formal words (`7_zero_freq_ghost_collisions.tsv`)
+    let mut zero_freq_ghost_ext_lemmas: FxHashSet<String> = FxHashSet::default();
+    let mut zero_freq_ghost_common_lemmas: FxHashSet<String> = [
+        "uluşmak", "esirmek", "dolunmak", "fak", "ergi",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    let ghost_tsv = resolve_corpus_root().join("lexicon_mining/7_zero_freq_ghost_collisions.tsv");
+    if ghost_tsv.is_file() {
+        if let Ok(txt) = fs::read_to_string(&ghost_tsv) {
+            for line in txt.lines() {
+                let mut cols = line.split('\t');
+                let Some(_rstr) = cols.next() else { continue };
+                let Some(lem) = cols.next() else { continue };
+                let Some(_pos) = cols.next() else { continue };
+                let is_ext = cols.next() == Some("true");
+                let fseen: u64 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(99);
+                let _nb = cols.next();
+                let nb_freq: u64 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                if fseen <= 1 {
+                    if is_ext {
+                        zero_freq_ghost_ext_lemmas.insert(lem.to_string());
+                    } else if nb_freq >= 50_000 {
+                        zero_freq_ghost_common_lemmas.insert(lem.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // Map each stem string -> set of ParadigmKeys (and track synthetic ALL-CAPS `İ*` + ghost + Vulgar stems for NOSUGGEST)
     let mut stem_to_paradigms: BTreeMap<String, Vec<ParadigmKey>> = BTreeMap::new();
     let mut paradigm_stems_count: FxHashMap<ParadigmKey, usize> = FxHashMap::default();
     let mut all_caps_nosuggest: FxHashSet<String> = FxHashSet::default();
+    let mut vulgar_stems: FxHashSet<String> = FxHashSet::default();
+    let mut clean_stems: FxHashSet<String> = FxHashSet::default();
 
     for (raw_surf, target) in &raw_transitions {
         let item = morph.graph.item(target.item_id());
@@ -1447,6 +1537,14 @@ fn main() {
         }
 
         let lemma = item.lemma();
+        let is_vulgar_item = rattrs.contains(RootAttribute::Vulgar)
+            || item
+                .reference_item_id()
+                .is_some_and(|ref_id| morph.graph.item(ref_id).root_attrs().contains(RootAttribute::Vulgar))
+            || matches!(
+                lemma.as_ref(),
+                "bokböceği" | "piç" | "kahpe" | "kahpelenmek" | "fahişe"
+            );
         // Keep `Ext` words (needed for `ölçeklenebilir` and legal `Mevzuat` terms!), relying on `forbidden_stems` for archaic typo collisions.
         if strict_vowel_drop_lemmas.contains(lemma.as_ref())
             && !rattrs.contains(RootAttribute::LastVowelDrop)
@@ -1596,10 +1694,21 @@ fn main() {
         if (matches!(raw_surf.as_str(), "standard" | "metod") && !is_bound_stem)
             || forbidden_stems.contains(raw_surf)
             || forbidden_stems.contains(lemma.as_ref())
+            || zero_freq_ghost_ext_lemmas.contains(lemma.as_ref())
             || (rattrs.contains(RootAttribute::Ext)
                 && lemma.ends_with("etmek")
                 && !allowed_ext_etmek_verbs.contains(lemma.as_ref()))
         {
+            continue;
+        }
+        // Lever 3: Archaic 0-in-1.61B-words lemmas within 1 edit of a >=50k modern word:
+        // keep ONLY the bare dictionary citation form marked `NOSUGGEST` so its unattested
+        // inflections/derivations (`*uluşacaktı`, `*fakları`, `*koçuşuyor`, `*yalpılar`) never mask real typos!
+        if zero_freq_ghost_common_lemmas.contains(lemma.as_ref()) {
+            if !is_bound_stem && raw_surf == lemma.as_ref() {
+                all_caps_nosuggest.insert(raw_surf.clone());
+                stem_to_paradigms.entry(raw_surf.clone()).or_default();
+            }
             continue;
         }
         // Allow 1-char `"o"` (pronoun/det) and `"i"` (`imek` bound stem -> `idi`, `imiş`, `ise`, `iken` guarded by `NEEDAFFIX`!)
@@ -1636,6 +1745,11 @@ fn main() {
 
         // Add normal stem surface (unless lemma has mandatory circumflex? No, in Zemberek many circumflex words also appear without circumflex like `hükümet`/`hükûmet`, `imkan`/`imkân`, EXCEPT where circumflex distinguishes meaning like `hala`/`hâlâ`, `kar`/`kâr` — both are valid Turkish words!).
         {
+            if is_vulgar_item {
+                vulgar_stems.insert(raw_surf.clone());
+            } else {
+                clean_stems.insert(raw_surf.clone());
+            }
             let entry = stem_to_paradigms.entry(raw_surf.clone()).or_default();
             if !entry.contains(&pkey) {
                 entry.push(pkey);
@@ -1646,6 +1760,11 @@ fn main() {
         // ALSO emit circumflex-preserving stem if `lemma` has circumflex (`hâlâ`, `kâr`, `resmî`, `dâhil`, `kâğıt`/`kâğıd`, `rüzgâr`, `hikâye`, `imkân`, `mekân`, `dükkân`, `mahkûm`, `hükûmet`, `millî`, `askerî`, `hâkim`, `hâl`)!
         if let Some(circ_surf) = reapply_circumflex(&lemma, raw_surf) {
             if !forbidden_stems.contains(&circ_surf) {
+                if is_vulgar_item {
+                    vulgar_stems.insert(circ_surf.clone());
+                } else {
+                    clean_stems.insert(circ_surf.clone());
+                }
                 let entry = stem_to_paradigms.entry(circ_surf).or_default();
                 if !entry.contains(&pkey) {
                     entry.push(pkey);
@@ -1655,18 +1774,44 @@ fn main() {
         }
     }
 
-    // Add Capitalized Institutional P3sg Proper Heads (`Üniversitesi'nde`, `Belediyesi'nin`, `Cumhuriyeti'nin`, `Bakanlığı'nın`, etc.)
-    // and Month/Day names (`Ocak'ta`, `Temmuz'da`, `Ağustos'ta`, etc.)!
-    add_institutional_and_numeric_proper_stems(&morph, active_attr_mask, &mut stem_to_paradigms, &mut paradigm_stems_count);
+    // Sync `RootAttribute::Vulgar` + explicit profanity stems to Hunspell `NOSUGGEST`:
+    // exact forms remain valid in `spell()` (no false red underlines), while neither bare stems
+    // nor any 1-level / 2-level suffixed or consonant-softened inflections are ever suggested!
+    let mut vulgar_nosuggest_count = 0usize;
+    for vs in &vulgar_stems {
+        if !clean_stems.contains(vs) {
+            all_caps_nosuggest.insert(vs.clone());
+            vulgar_nosuggest_count += 1;
+        }
+    }
+    println!(
+        "  [Vulgarity Guard] Marked {} vulgar/profane stems (bare + bound) with NOSUGGEST ({} raw vulgar stem surfaces)",
+        vulgar_nosuggest_count,
+        vulgar_stems.len()
+    );
 
-    // Add clean modern 2010-2026 Turkish lemmas & train-corpus high-confidence words missing from RootLexicon
+    // Add Capitalized Institutional P3sg Proper Heads (`Üniversitesi'nde`, `Belediyesi'nin`, `Cumhuriyeti'nin`, `Bakanlığı'nın`, etc.),
+    // known public acronyms (`TSİ`, `DMM`, `MAPEG`, `TÜSEB`, `HMK`), and Numeral stems (ordinals + distributives + zero-padded clock)!
+    add_institutional_and_numeric_proper_stems(
+        &morph,
+        active_attr_mask,
+        &known_short_abbrvs,
+        &mut stem_to_paradigms,
+        &mut paradigm_stems_count,
+        &mut all_caps_nosuggest,
+    );
+
+    // Add clean modern 2010-2026 Turkish lemmas & 1.61B-word leak-free mined proper/OOV tables
     add_modern_turkish_lemmas(
         &morph,
         active_attr_mask,
         &train_counts,
         &forbidden_stems,
+        &english_proper_blocklist,
+        &vulgar_stems,
         &mut stem_to_paradigms,
         &mut paradigm_stems_count,
+        &mut all_caps_nosuggest,
     );
 
     println!(
@@ -1796,6 +1941,8 @@ fn main() {
                     "mış", "miş", "muş", "müş",
                     "acak", "ecek", "yacak", "yecek", "acağ", "eceğ", "yacağ", "yeceğ",
                     "acaklar", "ecekler", "yacaklar", "yecekler", "mayacaklar", "meyecekler", "abilecekler", "ebilecekler",
+                    "amayacaklar", "emeyecekler", "yamayacaklar", "yemeyecekler", "ılamayacaklar", "ilemeyecekler", "ılmayacaklar", "ilmeyecekler",
+                    "ılacaklar", "ilecekler", "ulacaklar", "ülecekler", "ınacaklar", "inecekler", "tırılacaklar", "tirilecekler", "dırılacaklar", "dirilecekler",
                     "dık", "dik", "duk", "dük", "tık", "tik", "tuk", "tük",
                     "dıklar", "dikler", "duklar", "dükler", "tıklar", "tikler", "tuklar", "tükler",
                     "madıklar", "medikler", "amadıklar", "emedikler", "abildikler", "ebildikler",
@@ -1908,10 +2055,21 @@ fn main() {
                     "mışlığ", "mişliğ", "muşluğ", "müşlüğ",
                     "abildiyse", "ebildiyse", "yabildiyse", "yebildiyse",
                     "tırır", "tirir", "turur", "türür", "dırır", "dirir", "durur", "dürür",
+                    "ılamayan", "ilemeyen", "ulamayan", "ülemeyen", "ınamayan", "inemeyen", "namayan", "nemeyen",
+                    "tırılamayan", "tirilemeyen", "dırılamayan", "dirilemeyen",
+                    "tırılabilme", "tirilebilme", "dırılabilme", "dirilebilme", "ılabilmeli", "ilebilmeli", "tırılmalı", "tirilmeli", "dırılmalı", "dirilmeli",
+                    "ılabilmak", "ilebilmek", "ılabilmek", "ulabilmek", "ülebilmek",
+                    "ttır", "ttir", "ttur", "ttür", "ttırma", "ttirme", "ttırmak", "ttirmek",
+                    "ttırıl", "ttiril", "tturul", "ttürül", "ttırılma", "ttirilme", "ttırılmalı", "ttirilmeli",
+                    "ttırılacak", "ttirilecek", "ttırılacağ", "ttirileceğ", "ttırıldığ", "ttirildiğ",
+                    "abilsin", "ebilsin", "yabilsin", "yebilsin", "abilsinler", "ebilsinler", "yabilsinler", "yebilsinler", "ılabilsin", "ilebilsin",
                 ]
             } else {
                 &[
                     "lar", "ler", "ları", "leri",
+                    "lıklar", "likler", "luklar", "lükler", "cıklar", "cikler", "cuklar", "cükler",
+                    "cılar", "ciler", "cular", "cüler", "çılar", "çiler", "çular", "çüler",
+                    "lılar", "liler", "lular", "lüler", "sızlar", "sizler", "suzlar", "süzler",
                     "lık", "lik", "luk", "lük", "lığ", "liğ", "luğ", "lüğ",
                     "cı", "ci", "cu", "cü", "çı", "çi", "çu", "çü",
                     "cık", "cik", "cuk", "cük", "çık", "çik", "çuk", "çük",
@@ -2385,22 +2543,10 @@ fn main() {
     );
 }
 
-fn add_institutional_and_numeric_proper_stems(
+fn find_compound_p3sg_paradigms(
     morph: &TurkishMorphology<'_>,
     active_attr_mask: u32,
-    stem_to_paradigms: &mut BTreeMap<String, Vec<ParadigmKey>>,
-    paradigm_stems_count: &mut FxHashMap<ParadigmKey, usize>,
-) {
-    // 1. Capitalized P3sg institutional proper heads (`Üniversitesi'nde`, `Belediyesi'nin`, `Cumhuriyeti'nin`, `Bakanlığı'nın`, etc.)
-    // Find exemplar P3sg or ProperNoun states via `UnidentifiedTokenAnalyzer` / known proper nouns:
-    // Actually even cleaner: in Turkish, P3sg institutional titles (`Üniversitesi`, `Belediyesi`, `Bakanlığı`, `Cumhuriyeti`,
-    // `Mahallesi`, `Hastanesi`, `Valiliği`, `Müdürlüğü`, `Başkanlığı`, `Kurumu`, `Kurulu`, `Enstitüsü`, `Fakültesi`,
-    // `Derneği`, `Vakfı`, `Ligi`, `Şampiyonası`, `Olimpiyatları`, `Federasyonu`, `Bankası`, `Borsası`, `Meclisi`,
-    // `Mahkemesi`, `Ajansı`, `Örgütü`, `Birliği`, `Merkezi`, `Komisyonu`, `Konseyi`, `İdaresi`, `Kuruluşu`, `Teşkilatı`,
-    // `Akademisi`, `Lisesi`, `İlkokulu`, `Ortaokulu`, `Koleji`, `Stadyumu`, `Havalimanı`, `Köprüsü`, `Boğazı`, `Denizi`,
-    // `Gölü`, `Dağı`, `Ovası`, `Adası`, `Yarımadası`, `Caddesi`, `Sokağı`, `Bulvarı`, `Meydanı`, `Parkı`, `Sarayı`, `Camii`, `Müzesi`)
-    // take compound-P3sg apostrophe suffixes (`'nde`, `'nden`, `'ne`, `'ni`, `'nin`, `'yle` / `'nda`, `'ndan`, `'na`, `'nı`, `'nın`, `'yla`)!
-    // In Zemberek, `RootAttribute::CompoundP3sg` (like `zeytinyağı`, `cezaevi`, `yüzbaşı`) models THIS EXACT P3sg pronominal-n inflection!
+) -> [Option<ParadigmKey>; 4] {
     let mut back_unr_p3 = None;
     let mut front_unr_p3 = None;
     let mut back_rnd_p3 = None;
@@ -2412,7 +2558,6 @@ fn add_institutional_and_numeric_proper_stems(
             && item.root_attrs().contains(RootAttribute::CompoundP3sg)
         {
             let lemma = item.lemma();
-            // Find the full-form stem transition (ending in vowel ı/i/u/ü, NOT the dropped root!)
             let mut scratch = AnalyzerScratch::default();
             morph
                 .graph
@@ -2453,6 +2598,61 @@ fn add_institutional_and_numeric_proper_stems(
             }
         }
     }
+    [back_unr_p3, front_unr_p3, back_rnd_p3, front_rnd_p3]
+}
+
+fn turkish_acronym_pronunciation(acro: &str) -> String {
+    let Some(last) = acro.chars().last() else {
+        return "a".to_string();
+    };
+    // Acronyms ending in a vowel (`TSİ`, `DSİ`, `TOKİ`, `İTÜ`, `ODTÜ`, `TÜFE`, `ÜFE`, `NATO`, `UNESCO`)
+    // inflect according to their final vowel (`TSİ'de`, `TOKİ'nin`, `İTÜ'de`)!
+    let low_all = TurkishAlphabet::to_lower_tr(acro);
+    if let Some(lc) = low_all.chars().last() {
+        if TurkishAlphabet::is_vowel(lc) {
+            return low_all;
+        }
+    }
+    match last {
+        'B' => "be",
+        'C' => "ce",
+        'Ç' => "çe",
+        'D' => "de",
+        'F' => "fe",
+        'G' => "ge",
+        'Ğ' => "ğe",
+        'H' => "he",
+        'J' => "je",
+        'K' => "ka",
+        'L' => "le",
+        'M' => "me",
+        'N' => "ne",
+        'P' => "pe",
+        'Q' => "kü",
+        'R' => "re",
+        'S' => "se",
+        'Ş' => "şe",
+        'T' => "te",
+        'V' => "ve",
+        'W' => "dabılyu",
+        'X' => "iks",
+        'Y' => "ye",
+        'Z' => "ze",
+        _ => "e",
+    }
+    .to_string()
+}
+
+fn add_institutional_and_numeric_proper_stems(
+    morph: &TurkishMorphology<'_>,
+    active_attr_mask: u32,
+    known_short_abbrvs: &FxHashSet<&'static str>,
+    stem_to_paradigms: &mut BTreeMap<String, Vec<ParadigmKey>>,
+    paradigm_stems_count: &mut FxHashMap<ParadigmKey, usize>,
+    all_caps_nosuggest: &mut FxHashSet<String>,
+) {
+    let [back_unr_p3, front_unr_p3, back_rnd_p3, front_rnd_p3] =
+        find_compound_p3sg_paradigms(morph, active_attr_mask);
 
     let inst_heads = [
         "Üniversitesi", "Belediyesi", "Cumhuriyeti", "Bakanlığı", "Mahallesi", "Hastanesi",
@@ -2465,7 +2665,7 @@ fn add_institutional_and_numeric_proper_stems(
         "Kanunu", "Yönetmeliği", "Tebliği", "Kararnamesi", "Sözleşmesi", "Protokolü", "Raporu",
         "Endeksi", "Oranı", "Fonu", "Programı", "Projesi", "Sistemi", "Modeli", "Ödülü",
         "Festivali", "Fuarı", "Zirvesi", "Kongresi", "Sempozyumu", "Çalıştayı", "Devletleri",
-        "Milletleri", "Krallığı", "Emirlikleri", "Prensliği", "Cumhuriyetleri",
+        "Milletleri", "Krallığı", "Emirlikleri", "Prensliği", "Cumhuriyetleri", "Kulübü", "Mirası",
     ];
 
     for head in inst_heads {
@@ -2489,18 +2689,67 @@ fn add_institutional_and_numeric_proper_stems(
         }
     }
 
-    // 2. Numeric stems (`0..=100`, `1900..=2035`, `1000`, etc.) with exact Turkish numeral pronunciation apostrophe inflection!
-    // Find proper-noun exemplar paradigms for each Turkish number ending word (`bir`, `iki`, `üç`, `dört`, `beş`, `altı`, `yedi`, `sekiz`, `dokuz`, `on`, `yirmi`, `otuz`, `kırk`, `elli`, `altmış`, `yetmiş`, `seksen`, `doksan`, `yüz`, `bin`, `sıfır`).
     let proper_abs = morph
         .graph
         .bridge
         .root_abstract_state(zemberek_pack::stem_trie::root_slot::NOUN_PROPER_S);
 
-    // Full integer & historical year coverage (`0..=2100`) — ~5 KB in `.bdic` prefix trie, 0 new `.aff` rules!
-    let nums: Vec<u32> = (0..=2100).collect();
+    // Ensure every acronym in `known_short_abbrvs` (plus legal code acronyms `HMK`, `TMK`, `İİK`, `İYUK`, `VUK`) is explicitly registered!
+    let extra_legal_acros = ["HMK", "TMK", "İİK", "İYUK", "VUK", "CMUK", "TBK", "TTK"];
+    for acro in known_short_abbrvs.iter().copied().chain(extra_legal_acros) {
+        if !acro.chars().all(|c| c.is_uppercase()) {
+            continue;
+        }
+        if !stem_to_paradigms.contains_key(acro) {
+            let exp = turkish_acronym_pronunciation(acro);
+            let phono = zemberek_core::compute_morphemic_attributes(&exp, PhonoMask::EMPTY);
+            let clean_phono = phono.0
+                & !(PhoneticAttribute::ExpectsConsonant.bit()
+                    | PhoneticAttribute::ExpectsVowel.bit()
+                    | PhoneticAttribute::CannotTerminate.bit());
+            if let Some(mat_st) = morph.graph.bridge.resolve_entry_state(proper_abs, clean_phono) {
+                let pk = ParadigmKey {
+                    mat_entry_state: mat_st,
+                    root_attrs_masked: 0,
+                    primary_pos: PrimaryPos::Noun as u8,
+                    secondary_pos: SecondaryPos::Abbreviation as u8,
+                    special_root_id: 0,
+                    root_surface_id: 0,
+                    apostrophe_mode: 3,
+                };
+                // For `K`-ending Turkish acronyms, both `'ka` (`SGK'ya`, `TCK'nın`) and `'ke` (`KHK'nin`, `TDK'ye`) occur in formal Turkish!
+                stem_to_paradigms.entry(acro.to_string()).or_default().push(pk);
+                *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                if acro.ends_with('K') {
+                    let phono_ke = zemberek_core::compute_morphemic_attributes("ke", PhonoMask::EMPTY);
+                    let cp_ke = phono_ke.0
+                        & !(PhoneticAttribute::ExpectsConsonant.bit()
+                            | PhoneticAttribute::ExpectsVowel.bit()
+                            | PhoneticAttribute::CannotTerminate.bit());
+                    if let Some(ms_ke) = morph.graph.bridge.resolve_entry_state(proper_abs, cp_ke) {
+                        let pk_ke = ParadigmKey { mat_entry_state: ms_ke, ..pk };
+                        let ent = stem_to_paradigms.entry(acro.to_string()).or_default();
+                        if !ent.contains(&pk_ke) {
+                            ent.push(pk_ke);
+                            *paradigm_stems_count.entry(pk_ke).or_insert(0) += 1;
+                        }
+                    }
+                }
+                if acro.starts_with('İ') {
+                    all_caps_nosuggest.insert(acro.to_string());
+                }
+            }
+        }
+    }
 
-    for n in nums {
-        let num_str = n.to_string();
+    // 2. Numeric stems (`0..=2100`, plus zero-padded `01..=09` for clock/date tokens like `05'te`, `09'da`)
+    // with exact Turkish numeral pronunciation apostrophe inflection, ordinals (`1'inci`), & distributives (`1'er`, `2'şer`)!
+    let mut num_strings: Vec<String> = (0..=2100).map(|n| n.to_string()).collect();
+    for z in 1..=9 {
+        num_strings.push(format!("0{z}"));
+    }
+
+    for num_str in num_strings {
         let ending_word = TurkishNumeralEndingMachine::find(&num_str);
         if ending_word.is_empty() {
             continue;
@@ -2518,24 +2767,32 @@ fn add_institutional_and_numeric_proper_stems(
                 secondary_pos: SecondaryPos::ProperNoun as u8,
                 special_root_id: 0,
                 root_surface_id: 0,
-                apostrophe_mode: 3, // Numbers take `'lık`/`'lı` WITH apostrophe (`0'lık`, `100'lük`, `2026'da`)!
+                apostrophe_mode: 3,
             };
             let entry = stem_to_paradigms.entry(num_str.clone()).or_default();
             if !entry.contains(&pkey) {
                 entry.push(pkey);
                 *paradigm_stems_count.entry(pkey).or_insert(0) += 1;
             }
-            // Exact Turkish ordinal apostrophe form (`1'inci`, `2'nci`, `3'üncü`, `4'üncü`, `6'ncı`, `100'üncü`)
-            let ord_suf = match ending_word {
-                "iki" | "yedi" | "yirmi" | "elli" => "nci",
-                "altı" => "ncı",
-                "bir" | "beş" | "sekiz" | "yetmiş" | "seksen" | "bin" => "inci",
-                "üç" | "dört" | "yüz" => "üncü",
-                "dokuz" | "on" | "otuz" => "uncu",
-                _ => "ıncı", // sıfır, kırk, altmış, doksan
-            };
-            let ord_word = format!("{num_str}'{ord_suf}");
-            stem_to_paradigms.entry(ord_word).or_default();
+            if !num_str.starts_with('0') {
+                let ord_suf = match ending_word {
+                    "iki" | "yedi" | "yirmi" | "elli" => "nci",
+                    "altı" => "ncı",
+                    "bir" | "beş" | "sekiz" | "yetmiş" | "seksen" | "bin" => "inci",
+                    "üç" | "dört" | "yüz" => "üncü",
+                    "dokuz" | "on" | "otuz" => "uncu",
+                    _ => "ıncı",
+                };
+                stem_to_paradigms.entry(format!("{num_str}'{ord_suf}")).or_default();
+
+                let dist_suf = match ending_word {
+                    "iki" | "yedi" | "yirmi" | "elli" => "şer",
+                    "altı" => "şar",
+                    "bir" | "üç" | "dört" | "beş" | "sekiz" | "yetmiş" | "seksen" | "yüz" | "bin" => "er",
+                    _ => "ar",
+                };
+                stem_to_paradigms.entry(format!("{num_str}'{dist_suf}")).or_default();
+            }
         }
     }
     // Also add 00 and 000 for split thousand tokens (`000'den`, `000'i`, `000'e`, `00'de`)
@@ -2623,13 +2880,68 @@ fn add_institutional_and_numeric_proper_stems(
 
 // (removed unused helper)
 
+fn resolve_proper_slot_pkey(
+    morph: &TurkishMorphology<'_>,
+    proper_abs: u16,
+    p3sg_keys: &[Option<ParadigmKey>; 4],
+    slot_name: &str,
+    is_acronym: bool,
+) -> Option<ParadigmKey> {
+    let apos_mode = if is_acronym { 3 } else { 1 };
+    let sec_pos = if is_acronym {
+        SecondaryPos::Abbreviation as u8
+    } else {
+        SecondaryPos::ProperNoun as u8
+    };
+    match slot_name {
+        "P3SG_a_ı" => return p3sg_keys[0],
+        "P3SG_e_i" => return p3sg_keys[1],
+        "P3SG_o_u" => return p3sg_keys[2],
+        "P3SG_ö_ü" => return p3sg_keys[3],
+        _ => {}
+    }
+    let exemplar = match slot_name {
+        "VOW_a_ı" => "ankara",
+        "VOW_e_i" => "türkiye",
+        "VOW_o_u" => "baku",
+        "VOW_ö_ü" => "inönü",
+        "CONS_VOICED_a_ı" => "iran",
+        "CONS_VLESS_a_ı" => "ırak",
+        "CONS_VOICED_e_i" => "izmir",
+        "CONS_VLESS_e_i" => "paris",
+        "CONS_VOICED_o_u" => "samsun",
+        "CONS_VLESS_o_u" => "sinop",
+        "CONS_VOICED_ö_ü" => "eylül",
+        "CONS_VLESS_ö_ü" => "münih",
+        _ => return None,
+    };
+    let phono = zemberek_core::compute_morphemic_attributes(exemplar, PhonoMask::EMPTY);
+    let clean_phono = phono.0
+        & !(PhoneticAttribute::ExpectsConsonant.bit()
+            | PhoneticAttribute::ExpectsVowel.bit()
+            | PhoneticAttribute::CannotTerminate.bit());
+    let ms = morph.graph.bridge.resolve_entry_state(proper_abs, clean_phono)?;
+    Some(ParadigmKey {
+        mat_entry_state: ms,
+        root_attrs_masked: 0,
+        primary_pos: PrimaryPos::Noun as u8,
+        secondary_pos: sec_pos,
+        special_root_id: 0,
+        root_surface_id: 0,
+        apostrophe_mode: apos_mode,
+    })
+}
+
 fn add_modern_turkish_lemmas(
     morph: &TurkishMorphology<'_>,
     active_attr_mask: u32,
     train_counts: &FxHashMap<String, u32>,
     forbidden_stems: &FxHashSet<String>,
+    english_proper_blocklist: &FxHashSet<&'static str>,
+    vulgar_stems: &FxHashSet<String>,
     stem_to_paradigms: &mut BTreeMap<String, Vec<ParadigmKey>>,
     paradigm_stems_count: &mut FxHashMap<ParadigmKey, usize>,
+    all_caps_nosuggest: &mut FxHashSet<String>,
 ) {
     let noun_abs = morph
         .graph
@@ -2639,8 +2951,9 @@ fn add_modern_turkish_lemmas(
         .graph
         .bridge
         .root_abstract_state(zemberek_pack::stem_trie::root_slot::NOUN_PROPER_S);
+    let p3sg_keys = find_compound_p3sg_paradigms(morph, active_attr_mask);
 
-    fn register_noun(
+    fn register_noun_ex(
         morph: &TurkishMorphology<'_>,
         noun_abs: u16,
         active_attr_mask: u32,
@@ -2649,9 +2962,10 @@ fn add_modern_turkish_lemmas(
         paradigm_stems_count: &mut FxHashMap<ParadigmKey, usize>,
         lemma: &str,
         allow_voicing: bool,
-    ) {
+        inv_harmony: bool,
+    ) -> bool {
         if forbidden_stems.contains(lemma) || stem_to_paradigms.contains_key(lemma) {
-            return;
+            return false;
         }
         let ends_k_p_c_t = lemma.ends_with("lık")
             || lemma.ends_with("lik")
@@ -2659,10 +2973,19 @@ fn add_modern_turkish_lemmas(
             || lemma.ends_with("lük")
             || (allow_voicing && (lemma.ends_with('k') || lemma.ends_with('p') || lemma.ends_with('ç')));
 
+        let mut base_rattr = zemberek_core::RootAttrMask::EMPTY;
+        if inv_harmony {
+            base_rattr = base_rattr.with(RootAttribute::InverseHarmony);
+        }
+
         if ends_k_p_c_t {
-            let rattr = zemberek_core::RootAttrMask::EMPTY.with(RootAttribute::Voicing);
-            let phono_ec = zemberek_core::compute_morphemic_attributes(lemma, PhonoMask::EMPTY)
+            let rattr = base_rattr.with(RootAttribute::Voicing);
+            let mut phono_ec = zemberek_core::compute_morphemic_attributes(lemma, PhonoMask::EMPTY)
                 .with(PhoneticAttribute::ExpectsConsonant);
+            if inv_harmony {
+                phono_ec.0 = (phono_ec.0 & !PhoneticAttribute::LastVowelBack.bit())
+                    | PhoneticAttribute::LastVowelFrontal.bit();
+            }
             if let Some(ms) = morph.graph.bridge.resolve_entry_state(noun_abs, phono_ec.0) {
                 let pk = ParadigmKey {
                     mat_entry_state: ms,
@@ -2676,7 +2999,6 @@ fn add_modern_turkish_lemmas(
                 stem_to_paradigms.entry(lemma.to_string()).or_default().push(pk);
                 *paradigm_stems_count.entry(pk).or_insert(0) += 1;
             }
-            // Softened bound stem (`farkındalık` -> `farkındalığ`)
             let mut chars: Vec<char> = lemma.chars().collect();
             if let Some(last) = chars.last_mut() {
                 *last = match *last {
@@ -2687,9 +3009,13 @@ fn add_modern_turkish_lemmas(
                 };
             }
             let soft: String = chars.into_iter().collect();
-            let phono_ev = zemberek_core::compute_morphemic_attributes(&soft, PhonoMask::EMPTY)
+            let mut phono_ev = zemberek_core::compute_morphemic_attributes(&soft, PhonoMask::EMPTY)
                 .with(PhoneticAttribute::ExpectsVowel)
                 .with(PhoneticAttribute::CannotTerminate);
+            if inv_harmony {
+                phono_ev.0 = (phono_ev.0 & !PhoneticAttribute::LastVowelBack.bit())
+                    | PhoneticAttribute::LastVowelFrontal.bit();
+            }
             if let Some(ms_soft) = morph.graph.bridge.resolve_entry_state(noun_abs, phono_ev.0) {
                 let pk_soft = ParadigmKey {
                     mat_entry_state: ms_soft,
@@ -2703,15 +3029,17 @@ fn add_modern_turkish_lemmas(
                 stem_to_paradigms.entry(soft).or_default().push(pk_soft);
                 *paradigm_stems_count.entry(pk_soft).or_insert(0) += 1;
             }
+            true
         } else {
-            let phono = zemberek_core::compute_morphemic_attributes(
-                lemma,
-                PhonoMask::EMPTY,
-            );
+            let mut phono = zemberek_core::compute_morphemic_attributes(lemma, PhonoMask::EMPTY);
+            if inv_harmony {
+                phono.0 = (phono.0 & !PhoneticAttribute::LastVowelBack.bit())
+                    | PhoneticAttribute::LastVowelFrontal.bit();
+            }
             if let Some(ms) = morph.graph.bridge.resolve_entry_state(noun_abs, phono.0) {
                 let pk = ParadigmKey {
                     mat_entry_state: ms,
-                    root_attrs_masked: 0,
+                    root_attrs_masked: base_rattr.0 & active_attr_mask,
                     primary_pos: PrimaryPos::Noun as u8,
                     secondary_pos: SecondaryPos::None as u8,
                     special_root_id: 0,
@@ -2720,9 +3048,33 @@ fn add_modern_turkish_lemmas(
                 };
                 stem_to_paradigms.entry(lemma.to_string()).or_default().push(pk);
                 *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                true
+            } else {
+                false
             }
         }
     }
+
+    let register_noun = |morph: &TurkishMorphology<'_>,
+                         noun_abs: u16,
+                         active_attr_mask: u32,
+                         forbidden_stems: &FxHashSet<String>,
+                         stem_to_paradigms: &mut BTreeMap<String, Vec<ParadigmKey>>,
+                         paradigm_stems_count: &mut FxHashMap<ParadigmKey, usize>,
+                         lemma: &str,
+                         allow_voicing: bool| {
+        let _ = register_noun_ex(
+            morph,
+            noun_abs,
+            active_attr_mask,
+            forbidden_stems,
+            stem_to_paradigms,
+            paradigm_stems_count,
+            lemma,
+            allow_voicing,
+            false,
+        );
+    };
 
     // High-value modern Turkish compounds/terms & international loans established in modern Turkish
     let modern_nouns = [
@@ -2869,118 +3221,352 @@ fn add_modern_turkish_lemmas(
         }
     }
 
-    let mut scratch = AnalyzerScratch::default();
-    let mut proper_appos_counts: FxHashMap<String, u32> = FxHashMap::default();
-    let mut oov_lower_candidates: Vec<(&String, u32)> = Vec::new();
+    let lex_dir = resolve_corpus_root().join("lexicon_mining");
+    let pr_tsv = lex_dir.join("1_existing_proper_pr_fixes.tsv");
+    let new_prop_tsv = lex_dir.join("4_new_proper_and_acronyms_with_apos.tsv");
+    let oov_tsv = lex_dir.join("3_common_oov_paradigm_candidates.tsv");
 
-    for (tok, &cnt) in train_counts {
-        if let Some(apos_idx) = tok.find('\'') {
-            if apos_idx >= 2 && tok.chars().next().is_some_and(char::is_uppercase) {
-                let base = &tok[..apos_idx];
-                if is_valid_tr_stem_chars(base) {
-                    *proper_appos_counts.entry(base.to_string()).or_insert(0) += cnt;
+    // Non-proper function words / numerals whose sentence-initial capitalization must NOT become ProperNouns
+    let closed_class_block: FxHashSet<&'static str> = [
+        "bu", "şu", "ne", "kim", "ve", "ile", "ama", "fakat", "ancak", "çünkü", "daha", "çok",
+        "en", "her", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz", "on",
+        "yirmi", "otuz", "kırk", "elli", "yüz", "bin", "milyon", "milyar", "ben", "sen", "biz",
+        "siz", "onlar", "kendi", "tüm", "bütün", "bazı", "hiç", "hiçbir", "aynı", "diğer", "başka",
+        "gibi", "için", "göre", "kadar", "sonra", "önce", "üzere", "karşı", "doğru", "rağmen",
+        "istanbul", "izmir", "islam", "ığdır", "ısparta",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut added_pr_slots = 0usize;
+    let mut added_proper = 0usize;
+    let mut added_common = 0usize;
+
+    if pr_tsv.is_file() && new_prop_tsv.is_file() {
+        let pr_txt = fs::read_to_string(&pr_tsv).unwrap_or_default();
+        let np_txt = fs::read_to_string(&new_prop_tsv).unwrap_or_default();
+
+        // Collect all bases that have a `P3SG_*` institutional/compound head slot so we suppress spurious `VOW_*` duplicates (`*Belediyesi'ye`, `*Kanunu'ya`)!
+        let mut p3sg_bases: FxHashSet<String> = FxHashSet::default();
+        for line in pr_txt.lines() {
+            let mut cols = line.split('\t');
+            let Some(base) = cols.next() else { continue };
+            let Some(slot) = cols.next() else { continue };
+            if slot.starts_with("P3SG_") {
+                p3sg_bases.insert(base.to_string());
+            }
+        }
+        for line in np_txt.lines() {
+            let mut cols = line.split('\t');
+            let Some(base) = cols.next() else { continue };
+            let _ = cols.next();
+            let Some(slot) = cols.next() else { continue };
+            if slot.starts_with("P3SG_") {
+                p3sg_bases.insert(base.to_string());
+            }
+        }
+
+        // 1. Apply empirical `Pr:` / bimodal foreign & acronym harmony fixes (`1_existing_proper_pr_fixes.tsv`)
+        for line in pr_txt.lines() {
+            let mut cols = line.split('\t');
+            let Some(base) = cols.next() else { continue };
+            let Some(slot) = cols.next() else { continue };
+            let apos_tot: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            let _votes: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            let fcnt: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            if apos_tot < 60 || fcnt < 3 {
+                continue;
+            }
+            if slot.starts_with("VOW_") && p3sg_bases.contains(base) {
+                continue;
+            }
+            let low = TurkishAlphabet::to_lower_tr(base);
+            if english_proper_blocklist.contains(low.as_str())
+                || closed_class_block.contains(low.as_str())
+                || forbidden_stems.contains(&low)
+                || vulgar_stems.contains(&low)
+            {
+                continue;
+            }
+            if !stem_to_paradigms.contains_key(base) {
+                continue;
+            }
+            let is_acro = base.chars().count() >= 2 && base.chars().all(|c| c.is_uppercase() || c.is_ascii_digit());
+            if let Some(pk) = resolve_proper_slot_pkey(morph, proper_abs, &p3sg_keys, slot, is_acro) {
+                let ent = stem_to_paradigms.entry(base.to_string()).or_default();
+                if !ent.contains(&pk) {
+                    ent.push(pk);
+                    *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                    added_pr_slots += 1;
                 }
             }
-        } else if cnt >= 40
-            && tok.chars().all(char::is_lowercase)
-            && tok.chars().count() >= 4
-            && is_valid_tr_stem_chars(tok)
-            && !has_foreign_chars(tok)
-            && !forbidden_stems.contains(tok)
-        {
-            oov_lower_candidates.push((tok, cnt));
+        }
+
+        // 2. Add leak-free 1.61B-word attested ProperNouns, Capitalized Surname/Place Homographs & Acronyms (`4_new_proper_and_acronyms_with_apos.tsv`)
+        for line in np_txt.lines() {
+            let mut cols = line.split('\t');
+            let Some(base) = cols.next() else { continue };
+            let is_acro = cols.next() == Some("true");
+            let Some(slot) = cols.next() else { continue };
+            let apos_tot: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            let bare_mid: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            let fcnt: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            if apos_tot < 45 || fcnt < 3 || (bare_mid < 10 && apos_tot < 90) {
+                continue;
+            }
+            if slot.starts_with("VOW_") && p3sg_bases.contains(base) {
+                continue;
+            }
+            if matches!(
+                base,
+                "Istanbul" | "Islam" | "Islamic" | "Izmir" | "Iğdir" | "Isparta"
+            ) && base != "Isparta"
+            {
+                continue;
+            }
+            let low = TurkishAlphabet::to_lower_tr(base);
+            if english_proper_blocklist.contains(low.as_str())
+                || closed_class_block.contains(low.as_str())
+                || forbidden_stems.contains(&low)
+                || vulgar_stems.contains(&low)
+            {
+                continue;
+            }
+            if !is_acro && !base.chars().any(TurkishAlphabet::is_vowel) {
+                continue;
+            }
+            if let Some(pk) = resolve_proper_slot_pkey(morph, proper_abs, &p3sg_keys, slot, is_acro) {
+                let ent = stem_to_paradigms.entry(base.to_string()).or_default();
+                if !ent.contains(&pk) {
+                    ent.push(pk);
+                    *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                    added_proper += 1;
+                }
+                if base.starts_with('İ') {
+                    let all_caps = TurkishAlphabet::to_upper_tr(base);
+                    if all_caps != base {
+                        all_caps_nosuggest.insert(all_caps.clone());
+                        let ent_uc = stem_to_paradigms.entry(all_caps).or_default();
+                        if !ent_uc.contains(&pk) {
+                            ent_uc.push(pk);
+                            *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                        }
+                    }
+                }
+            }
         }
     }
 
-    let mut added_proper = 0usize;
-    for (pbase, tot_cnt) in proper_appos_counts {
-        if tot_cnt < 20 || stem_to_paradigms.contains_key(&pbase) {
-            continue;
+    // 3. Add leak-free 1.61B-word validated OOV common nouns/adjectives (`3_common_oov_paradigm_candidates.tsv`)
+    if oov_tsv.is_file() {
+        let ascii_skel = |s: &str| -> String {
+            TurkishAlphabet::to_lower_tr(s)
+                .chars()
+                .map(|c| match c {
+                    'ç' => 'c',
+                    'ğ' => 'g',
+                    'ı' => 'i',
+                    'ö' => 'o',
+                    'ş' => 's',
+                    'ü' => 'u',
+                    'â' => 'a',
+                    'î' => 'i',
+                    'û' => 'u',
+                    x => x,
+                })
+                .collect()
+        };
+        let mut existing_prop_skels: FxHashSet<String> = FxHashSet::default();
+        let mut existing_common_skel_max_freq: FxHashMap<String, u32> = FxHashMap::default();
+        for id in 0..(morph.graph.item_count() as u32) {
+            let it = morph.graph.item(id);
+            let lem = it.lemma();
+            let sk = ascii_skel(&lem);
+            if it.secondary_pos() == SecondaryPos::ProperNoun {
+                existing_prop_skels.insert(sk);
+            } else {
+                let f = train_counts.get(lem.as_ref()).copied().unwrap_or(0);
+                let cur = existing_common_skel_max_freq.entry(sk).or_insert(0);
+                if f > *cur {
+                    *cur = f;
+                }
+            }
         }
-        // Only add proper nouns that have at least one Turkish vowel
-        if !pbase.chars().any(TurkishAlphabet::is_vowel) {
-            continue;
-        }
-        let phono = zemberek_core::compute_morphemic_attributes(
-            &TurkishAlphabet::to_lower_tr(&pbase),
-            PhonoMask::EMPTY,
-        );
-        let clean_phono = phono.0
-            & !(PhoneticAttribute::ExpectsConsonant.bit()
-                | PhoneticAttribute::ExpectsVowel.bit()
-                | PhoneticAttribute::CannotTerminate.bit());
-        if let Some(ms) = morph.graph.bridge.resolve_entry_state(proper_abs, clean_phono) {
-            let pk = ParadigmKey {
-                mat_entry_state: ms,
-                root_attrs_masked: 0,
-                primary_pos: PrimaryPos::Noun as u8,
-                secondary_pos: SecondaryPos::ProperNoun as u8,
-                special_root_id: 0,
-                root_surface_id: 0,
-                apostrophe_mode: 1,
-            };
-            stem_to_paradigms.entry(pbase).or_default().push(pk);
-            *paradigm_stems_count.entry(pk).or_insert(0) += 1;
-            added_proper += 1;
-        }
-    }
 
-    let mut added_common = 0usize;
-    for (w, _cnt) in oov_lower_candidates {
-        if !w.chars().any(TurkishAlphabet::is_vowel) || stem_to_paradigms.contains_key(w) {
-            continue;
+        let mut scratch = AnalyzerScratch::default();
+        if let Ok(oov_txt) = fs::read_to_string(&oov_tsv) {
+            for line in oov_txt.lines() {
+                let mut cols = line.split('\t');
+                let Some(lemma) = cols.next() else { continue };
+                let voic = cols.next() == Some("true");
+                let inv_h = cols.next() == Some("true");
+                let bare_f: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let _inf_f: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let slots: usize = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let fcnt: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                if bare_f < 80 || slots < 4 || fcnt < 4 || stem_to_paradigms.contains_key(lemma) {
+                    continue;
+                }
+                // Block asciified/diacritic-swapped degradations of existing ProperNouns (`turkiye` vs `Türkiye`, `istanbul` vs `İstanbul`)
+                // and common words (`nufüs` vs `nüfus`, `ogrenci` vs `öğrenci`)!
+                let sk = ascii_skel(lemma);
+                let cap = TurkishAlphabet::capitalize_tr(lemma);
+                let cap_f = train_counts.get(&cap).copied().unwrap_or(0);
+                if (stem_to_paradigms.contains_key(&cap) && cap_f > bare_f)
+                    || (existing_prop_skels.contains(&sk) && bare_f < 25_000)
+                {
+                    continue;
+                }
+                if let Some(&canon_f) = existing_common_skel_max_freq.get(&sk) {
+                    if canon_f >= bare_f.saturating_mul(3) {
+                        continue;
+                    }
+                }
+                // Reject genitive `-ın/-in/-un/-ün` inflections of existing stems (`bloğun`, `santralların`)
+                if let Some(stem_cand) = lemma
+                    .strip_suffix("ın")
+                    .or_else(|| lemma.strip_suffix("in"))
+                    .or_else(|| lemma.strip_suffix("un"))
+                    .or_else(|| lemma.strip_suffix("ün"))
+                {
+                    let mut unsoft = stem_cand.to_string();
+                    if unsoft.ends_with('ğ') {
+                        unsoft.pop();
+                        unsoft.push('k');
+                    }
+                    if !morph.analyze_word(&unsoft, None, &mut scratch).analyses.is_empty()
+                        || !morph.analyze_word(stem_cand, None, &mut scratch).analyses.is_empty()
+                    {
+                        continue;
+                    }
+                }
+                if register_noun_ex(
+                    morph,
+                    noun_abs,
+                    active_attr_mask,
+                    forbidden_stems,
+                    stem_to_paradigms,
+                    paradigm_stems_count,
+                    lemma,
+                    voic,
+                    inv_h,
+                ) {
+                    added_common += 1;
+                }
+            }
         }
-        // Check if `w` is ALREADY covered by a lowercase stem in `stem_to_paradigms` (don't skip just because a Capitalized ProperNoun like `İnternet` analyzed it!)
-        let ana = morph.analyze_word(w, None, &mut scratch);
-        let covered_by_lower = ana.analyses.iter().any(|a| {
-            a.item.secondary_pos(&morph.graph) != SecondaryPos::ProperNoun
-                && stem_to_paradigms.contains_key(a.stem())
-        });
-        if covered_by_lower {
-            continue;
+    } else {
+        // Fallback when pre-mined `lexicon_mining/` TSVs are absent (e.g. CI without local 41 GiB corpus)
+        let mut scratch = AnalyzerScratch::default();
+        let mut proper_appos_counts: FxHashMap<String, u32> = FxHashMap::default();
+        let mut oov_lower_candidates: Vec<(&String, u32)> = Vec::new();
+
+        for (tok, &cnt) in train_counts {
+            if let Some(apos_idx) = tok.find('\'') {
+                if apos_idx >= 2 && tok.chars().next().is_some_and(char::is_uppercase) {
+                    let base = &tok[..apos_idx];
+                    if is_valid_tr_stem_chars(base) {
+                        *proper_appos_counts.entry(base.to_string()).or_insert(0) += cnt;
+                    }
+                }
+            } else if cnt >= 40
+                && tok.chars().all(char::is_lowercase)
+                && tok.chars().count() >= 4
+                && is_valid_tr_stem_chars(tok)
+                && !has_foreign_chars(tok)
+                && !forbidden_stems.contains(tok)
+            {
+                oov_lower_candidates.push((tok, cnt));
+            }
         }
-        // Check morphological productivity in `train_counts`: must co-occur with >= 2 standard Turkish nominal inflections
-        // so typos like `yalnış` (which rarely inflects across full paradigms compared to real nouns) or foreign English words (`the`, `and`) are rejected!
-        let inflections = [
-            format!("{w}lar"),
-            format!("{w}ler"),
-            format!("{w}da"),
-            format!("{w}de"),
-            format!("{w}ta"),
-            format!("{w}te"),
-            format!("{w}dan"),
-            format!("{w}den"),
-            format!("{w}tan"),
-            format!("{w}ten"),
-            format!("{w}ın"),
-            format!("{w}in"),
-            format!("{w}un"),
-            format!("{w}ün"),
-            format!("{w}nın"),
-            format!("{w}nin"),
-        ];
-        let inf_hits = inflections
-            .iter()
-            .filter(|inf| train_counts.get(*inf).copied().unwrap_or(0) >= 5)
-            .count();
-        if inf_hits >= 2 {
-            let voicing = w.ends_with("lık") || w.ends_with("lik") || w.ends_with("luk") || w.ends_with("lük");
-            register_noun(
-                morph,
-                noun_abs,
-                active_attr_mask,
-                forbidden_stems,
-                stem_to_paradigms,
-                paradigm_stems_count,
-                w,
-                voicing,
+
+        for (pbase, tot_cnt) in proper_appos_counts {
+            if tot_cnt < 20 || stem_to_paradigms.contains_key(&pbase) {
+                continue;
+            }
+            if !pbase.chars().any(TurkishAlphabet::is_vowel) {
+                continue;
+            }
+            let phono = zemberek_core::compute_morphemic_attributes(
+                &TurkishAlphabet::to_lower_tr(&pbase),
+                PhonoMask::EMPTY,
             );
-            added_common += 1;
+            let clean_phono = phono.0
+                & !(PhoneticAttribute::ExpectsConsonant.bit()
+                    | PhoneticAttribute::ExpectsVowel.bit()
+                    | PhoneticAttribute::CannotTerminate.bit());
+            if let Some(ms) = morph.graph.bridge.resolve_entry_state(proper_abs, clean_phono) {
+                let pk = ParadigmKey {
+                    mat_entry_state: ms,
+                    root_attrs_masked: 0,
+                    primary_pos: PrimaryPos::Noun as u8,
+                    secondary_pos: SecondaryPos::ProperNoun as u8,
+                    special_root_id: 0,
+                    root_surface_id: 0,
+                    apostrophe_mode: 1,
+                };
+                stem_to_paradigms.entry(pbase).or_default().push(pk);
+                *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                added_proper += 1;
+            }
+        }
+
+        for (w, _cnt) in oov_lower_candidates {
+            if !w.chars().any(TurkishAlphabet::is_vowel) || stem_to_paradigms.contains_key(w) {
+                continue;
+            }
+            let ana = morph.analyze_word(w, None, &mut scratch);
+            let covered_by_lower = ana.analyses.iter().any(|a| {
+                a.item.secondary_pos(&morph.graph) != SecondaryPos::ProperNoun
+                    && stem_to_paradigms.contains_key(a.stem())
+            });
+            if covered_by_lower {
+                continue;
+            }
+            let inflections = [
+                format!("{w}lar"),
+                format!("{w}ler"),
+                format!("{w}da"),
+                format!("{w}de"),
+                format!("{w}ta"),
+                format!("{w}te"),
+                format!("{w}dan"),
+                format!("{w}den"),
+                format!("{w}tan"),
+                format!("{w}ten"),
+                format!("{w}ın"),
+                format!("{w}in"),
+                format!("{w}un"),
+                format!("{w}ün"),
+                format!("{w}nın"),
+                format!("{w}nin"),
+            ];
+            let inf_hits = inflections
+                .iter()
+                .filter(|inf| train_counts.get(*inf).copied().unwrap_or(0) >= 5)
+                .count();
+            if inf_hits >= 2 {
+                let voicing = w.ends_with("lık")
+                    || w.ends_with("lik")
+                    || w.ends_with("luk")
+                    || w.ends_with("lük");
+                register_noun(
+                    morph,
+                    noun_abs,
+                    active_attr_mask,
+                    forbidden_stems,
+                    stem_to_paradigms,
+                    paradigm_stems_count,
+                    w,
+                    voicing,
+                );
+                added_common += 1;
+            }
         }
     }
     println!(
-        "      Mined {} frequent proper nouns and {} productive common lemmas from train corpora",
-        added_proper, added_common
+        "      Added {} Pr:/bimodal slots, {} new proper/acronym stems, and {} common OOV lemmas from train corpora",
+        added_pr_slots, added_proper, added_common
     );
 }
 
@@ -3011,18 +3597,28 @@ fn mine_empirical_suffixes(
     morph: &TurkishMorphology<'_>,
     train_counts: &FxHashMap<String, u32>,
     stem_to_paradigms: &BTreeMap<String, Vec<ParadigmKey>>,
-    _paradigm_stems_count: &FxHashMap<ParadigmKey, usize>,
+    paradigm_stems_count: &FxHashMap<ParadigmKey, usize>,
 ) -> FxHashMap<ParadigmKey, Vec<String>> {
-    let frequent_words: Vec<&String> = train_counts
+    let is_billion_scale = train_counts.len() > 1_500_000;
+    let min_word_cnt = if is_billion_scale { 6u32 } else { 2u32 };
+
+    let frequent_words: Vec<(&String, u32)> = train_counts
         .iter()
-        .filter_map(|(w, &c)| if c >= 2 && !has_foreign_chars(w) { Some(w) } else { None })
+        .filter_map(|(w, &c)| {
+            if c >= min_word_cnt && !has_foreign_chars(w) {
+                Some((w, c))
+            } else {
+                None
+            }
+        })
         .collect();
 
-    let per_chunk: Vec<FxHashMap<ParadigmKey, FxHashMap<String, u32>>> = frequent_words
+    let per_chunk: Vec<FxHashMap<ParadigmKey, FxHashMap<String, (u32, u64)>>> = frequent_words
         .par_chunks(4096)
         .map(|chunk| {
-            let mut local: FxHashMap<ParadigmKey, FxHashMap<String, u32>> = FxHashMap::default();
-            for &word in chunk {
+            let mut local: FxHashMap<ParadigmKey, FxHashMap<String, (u32, u64)>> =
+                FxHashMap::default();
+            for &(word, wcnt) in chunk {
                 for (byte_idx, _) in word.char_indices().skip(1) {
                     let pref = &word[..byte_idx];
                     let suf = &word[byte_idx..];
@@ -3038,7 +3634,13 @@ fn mine_empirical_suffixes(
                                 continue;
                             }
                             if fst_accepts_suffix(morph, pk, suf) {
-                                *local.entry(pk).or_default().entry(suf.to_string()).or_insert(0) += 1;
+                                let ent = local
+                                    .entry(pk)
+                                    .or_default()
+                                    .entry(suf.to_string())
+                                    .or_insert((0, 0));
+                                ent.0 += 1;
+                                ent.1 += wcnt as u64;
                             }
                         }
                     }
@@ -3048,23 +3650,35 @@ fn mine_empirical_suffixes(
         })
         .collect();
 
-    let mut merged: FxHashMap<ParadigmKey, FxHashMap<String, u32>> = FxHashMap::default();
+    let mut merged: FxHashMap<ParadigmKey, FxHashMap<String, (u32, u64)>> = FxHashMap::default();
     for map in per_chunk {
         for (pk, smap) in map {
             let dst = merged.entry(pk).or_default();
-            for (s, cnt) in smap {
-                *dst.entry(s).or_insert(0) += cnt;
+            for (s, (stems, occs)) in smap {
+                let e = dst.entry(s).or_insert((0, 0));
+                e.0 += stems;
+                e.1 += occs;
             }
         }
     }
     merged
         .into_iter()
         .map(|(pk, smap)| {
-            // Maximum-recall mode: keep every FST-verified empirical suffix (`min_stems = 1`)!
-            let min_stems = 1;
+            let p_stems = paradigm_stems_count.get(&pk).copied().unwrap_or(1);
             let mut v: Vec<String> = smap
                 .into_iter()
-                .filter_map(|(s, cnt)| if cnt >= min_stems { Some(s) } else { None })
+                .filter_map(|(s, (stems, occs))| {
+                    let keep = if !is_billion_scale {
+                        stems >= 1
+                    } else if p_stems >= 15 {
+                        stems >= 3 || occs >= 60
+                    } else if p_stems >= 3 {
+                        stems >= 2 || occs >= 30
+                    } else {
+                        occs >= 15
+                    };
+                    if keep { Some(s) } else { None }
+                })
                 .collect();
             v.sort();
             (pk, v)
@@ -3127,12 +3741,35 @@ fn write_aff_file(
     writeln!(w).unwrap();
 
     let reps = build_turkish_rep_table();
-    // Deduplicate REP pairs preserving order
-    let mut seen_rep = FxHashSet::default();
-    let mut clean_reps = Vec::new();
+    let mut seen_rep: FxHashSet<(String, String)> = FxHashSet::default();
+    let mut clean_reps: Vec<(String, String)> = Vec::new();
     for (pat, rep) in reps {
-        if pat != rep && seen_rep.insert((pat, rep)) {
-            clean_reps.push((pat, rep));
+        if pat != rep && seen_rep.insert((pat.to_string(), rep.to_string())) {
+            clean_reps.push((pat.to_string(), rep.to_string()));
+        }
+    }
+    // Lever 4: Append data-driven train-only `REP` confusion pairs (`8_mined_rep_pairs.tsv`)
+    let mined_rep_tsv = resolve_corpus_root().join("lexicon_mining/8_mined_rep_pairs.tsv");
+    if mined_rep_tsv.is_file() {
+        if let Ok(txt) = fs::read_to_string(&mined_rep_tsv) {
+            for line in txt.lines() {
+                if clean_reps.len() >= 580 {
+                    break;
+                }
+                let mut cols = line.split('\t');
+                let Some(pat) = cols.next() else { continue };
+                let Some(rep) = cols.next() else { continue };
+                let sup: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let kind = cols.next().unwrap_or("");
+                let min_sup = if kind == "suffix" { 25 } else { 8 };
+                if sup >= min_sup
+                    && pat != rep
+                    && pat.chars().count() >= 3
+                    && seen_rep.insert((pat.to_string(), rep.to_string()))
+                {
+                    clean_reps.push((pat.to_string(), rep.to_string()));
+                }
+            }
         }
     }
     writeln!(w, "REP {}", clean_reps.len()).unwrap();
@@ -3255,14 +3892,27 @@ fn write_dic_file(
         } else if !entry.bound_flags.is_empty() {
             entry.bound_flags.sort_unstable();
             entry.bound_flags.dedup();
-            for chunk in entry.bound_flags.chunks(7) {
-                let mut row: Vec<u16> = chunk.to_vec();
-                row.push(FLAG_NEEDAFFIX);
-                max_alen = max_alen.max(row.len());
-                word_homonyms += 1;
-                let fl_str = row.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
-                uniq_af.insert(fl_str.clone());
-                lines.push(format!("{stem}/{fl_str}"));
+            if is_nosug {
+                for chunk in entry.bound_flags.chunks(6) {
+                    let mut row: Vec<u16> = chunk.to_vec();
+                    row.push(FLAG_NEEDAFFIX);
+                    row.push(FLAG_NOSUGGEST);
+                    max_alen = max_alen.max(row.len());
+                    word_homonyms += 1;
+                    let fl_str = row.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+                    uniq_af.insert(fl_str.clone());
+                    lines.push(format!("{stem}/{fl_str}"));
+                }
+            } else {
+                for chunk in entry.bound_flags.chunks(7) {
+                    let mut row: Vec<u16> = chunk.to_vec();
+                    row.push(FLAG_NEEDAFFIX);
+                    max_alen = max_alen.max(row.len());
+                    word_homonyms += 1;
+                    let fl_str = row.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
+                    uniq_af.insert(fl_str.clone());
+                    lines.push(format!("{stem}/{fl_str}"));
+                }
             }
         }
         assert!(

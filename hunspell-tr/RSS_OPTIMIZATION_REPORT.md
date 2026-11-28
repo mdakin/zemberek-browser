@@ -1,6 +1,6 @@
 # Chromium Turkish Hunspell (`tr-TR-5-0.bdic`) — Memory, RSS & Corpus Scaling Report
 
-**Status:** Applied & Verified in Production `tr-TR-5-0.bdic` (`2,274,906 B` / `2.27 MB` / `2.17 MiB`)  
+**Status:** Applied & Verified in Production `tr-TR-5-0.bdic` (`2,569,930 B` / `2.57 MB` / `2.45 MiB` — `1.61B`-Word Leak-Free Corpus-Scaled Low-RSS Build + `RootAttribute::Vulgar` `NOSUGGEST` Guard)  
 **Companion Document:** [`IMPLEMENTATION_PLAN.md`](https://github.com/mdakin/zemberek-browser/blob/main/hunspell-tr/IMPLEMENTATION_PLAN.md)
 
 ---
@@ -124,11 +124,16 @@ To verify that the `-58.8%` heap RSS optimization introduced zero hidden regress
 
 ---
 
-## 5. Future Corpus-Scaling Headroom (`2.5B` Clean Words + `98k` Parallel Typo Pairs)
+## 5. Applied `1.61B`-Word Leak-Free Corpus Scaling & Verification
 
-Auditing `scan_training_corpora()` in [`hunspell-tr/generator/src/main.rs`](https://github.com/mdakin/zemberek-browser/blob/main/hunspell-tr/generator/src/main.rs) showed that the current build used `~38.5M` tokens from `refined_modern_2026/` — a disambiguator training subset pre-filtered to `[7, 15]`-word sentences and `0%` OOV words. Scaling targeted corpus mining to our existing `68 GB` local Turkish text collection (`651.5M` disjoint unfiltered formal words in `modern_formal_2020_2026/plain/`, `~1.8B` clean words in `clean/`, and `97,884` noisy-to-clean pairs in `normalization/parallel1ToN`) unlocks four orthogonal accuracy gains while keeping `.bdic` and RSS compact:
+After reorganizing `~/data/turkish` (`68.0 GiB` -> **`40.99 GiB`**, isolating all 2025/benchmark files into read-only `eval_vault/`), we built `hunspell-tr/generator/src/bin/mine_corpus.rs` to mine **`1,608,611,686` (`1.61B`) strictly train-only formal tokens** (`corpora/formal_modern_2020_2024` + `corpora/formal_archive_pre2020`) plus `zemberek_studio.zmbk` (`SECT_NORM_KNOWLEDGE` `parallel1ToN` + suffix rules) across all four scaling levers, and synced `v0.2.9` `RootAttribute::Vulgar` (`53` bare + consonant-softened bound stems) to Hunspell `NOSUGGEST` (`65002`) at `0 B` extra heap:
 
-1. **Attested 4–6 Morpheme Suffix Tails (`+70–110 KB` `.bdic`, `+0.5–0.8 MiB` heap RSS):** Scanning unfiltered long legal/news sentences with `min_stems >= 3` plus ~12 verbal Layer-1 probes (`-ilemeyen`, `-ilmeme`, `-emeyeceğ`, `-ebilme`) closes the `5.40%` (`81 / 1,500`) `TRSpell10` gold-target gap and lifts `STRICT_SPELL_OK` unique-type coverage from `91.75%` -> **`~96.5%+`** (`~99.92%+` Formal token recall).
-2. **Unfiltered OOV Lemmas, Capitalized Surname/Place Homographs & Foreign `Pr:` Harmony (`+140–200 KB` `.bdic`, `+0.00 MiB` heap RSS):** Adding `~20,000` validated proper/OOV stems onto existing `AF` groups lives purely in the `mmap` `.bdic` trie (`0 B` C++ heap), lifting `DYNAMIC_RUNTIME` formal recall from `61.33%` -> **`~78–83%+`**.
-3. **Zero-Frequency "Ghost-Stem" Collision Pruning (`-30 to -60 KB` `.bdic`, `-0.1 MiB` heap RSS):** Gating archaic stems/derivations that appear `0` times across `2.5B` clean words and sit within 1 edit of a high-frequency word (`>= 1,000` occurrences, e.g. `uluşacaktı` vs. `buluşacaktı`, `fakları` vs. `faksları`) eliminates false accepts on real typos while shrinking `.bdic`.
-4. **Data-Driven `REP` Confusion Mining (`+10 KB` `.bdic`, `+0.04 MiB` heap RSS):** Extracting top validated subword/phonetic `REP` pairs from `97,884` parallel typo pairs boosts `TRSpell10` Top-1 from `69.73%` -> **`~74–76%`** (Top-5 -> **`~94–95%`**), keeping total `.bdic` around **`~2.45–2.55 MB`** (`74%` smaller than Legacy) and `Hunspell` heap RSS around **`~9.3–9.6 MiB`**.
+| Metric / `204.8M`-Token Bucket | Legacy `tr-TR-4-0.bdic` (`9.64 MB`) | Low-RSS `38.5M` (`2.27 MB`) | **Final `1.61B`-Scaled (`2.57 MB`)** | Net Gain (`2.57 MB` vs. `2.27 MB` / Legacy) |
+| :--- | ---: | ---: | ---: | :--- |
+| **Compiled `.bdic` Size** | `9,644,083 B` (`9.64 MB`) | `2,274,906 B` (`2.27 MB`) | **`2,569,930 B` (`2.57 MB` / `2.45 MiB`)** | **`+295 KB` (`73.4%` smaller than Legacy)** |
+| **`SfxEntry` Rules / Stems** | `20,000` / `244,473` | `35,602` / `88,257` | **`35,725` (`46.3x`) / `105,590` stems** | **`+17,333` stems for only `+123` `SfxEntry`s!** |
+| **`dAnon` Heap / Total RSS** | `+7.33 MiB` / `17.20 MiB` | `+8.37 MiB` / `11.05 MiB` | **`+8.51 MiB` / `11.64 MiB` (`60.9 ms` init)** | **`+0.14 MiB` heap (`32.3%` < Legacy total RSS)** |
+| **1A. `STRICT_SPELL_OK` Formal** | `95.39%` tok (`66.03%` types) | `99.80%` tok (`91.75%` types) | **`99.88%` tok (`93.84%` / `1,302,149` types)** | **`+28,942` valid types (`40%` fewer Formal FPs!)** |
+| **1D. `DYNAMIC_RUNTIME` Formal** | `1.08%` tok (`329` types) | `61.33%` tok (`10,794` types) | **`74.68%` tok (`23,227` types = `25.23%`)** | **`+13.35 pp` Formal recall (`2.15x` types!)** |
+| **Held-Out `Mevzuat` (`30k`) / `Modern` (`25k`)** | `97.19%` / `94.24%` | `99.82%` / `99.80%` | **`99.85%` (`29,955`) / `99.81%` (`24,953`)** | **`0` trap leaks (`300 / 300`), `135 / 135` typos det** |
+| **`TRSpell10` (`n = 1,500`) Top-1 / Top-5** | `63.60%` / `85.20%` | `69.73%` / `91.73%` *(97.67% det)* | **`71.00%` Top-1 / `93.60%` Top-5 (`97.93%` det)** | **`+1.27 pp` Top-1 & `+1.87 pp` Top-5 (`+8.40 pp` vs. Leg)** |

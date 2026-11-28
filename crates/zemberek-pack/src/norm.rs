@@ -355,6 +355,27 @@ impl<'a> NormKnowledgeView<'a> {
     }
 
     #[inline]
+    pub fn p1_len(&self) -> usize {
+        self.p1_entries.len()
+    }
+
+    #[inline]
+    pub fn p1_entry_at(&self, idx: usize) -> (&'a str, RewriteEntryView<'a>) {
+        let e = self.p1_entries[idx];
+        let key = slice_off_len(self.str_pool, e.key_off_len);
+        let (s, c) = unpack_24_8(e.target_start_and_count);
+        (
+            key,
+            RewriteEntryView {
+                total_count: e.total_count,
+                keep_count: e.keep_count,
+                targets: &self.targets[s..s + c],
+                str_pool: self.str_pool,
+            },
+        )
+    }
+
+    #[inline]
     pub fn lookup_p1(&self, key: &str) -> Option<RewriteEntryView<'a>> {
         let idx = self
             .p1_entries

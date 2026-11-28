@@ -69,6 +69,21 @@ TEST_WORDS=(farkındalık farkındalığı sürdürülebilirlik "Türkiye'nin" "
 diff -u <(cut -d'|' -f1 "$TMP_RT/p_bdict.txt") <(cut -d'|' -f1 "$TMP_RT/p_up.txt")
 echo "  PASS: 100% spell() parity between Chrome BDict and upstream Hunspell (.aff/.dic)!"
 
+# Verify RootAttribute::Vulgar NOSUGGEST guard: exact vulgar words pass spell(), near-misses never suggest vulgar forms
+"$CR_TOOLS/build/bdict_tool" --query "$DICT_DIR/tr-TR-5-0.bdic" bok boktan siktir orospu pezevenk taşak taşağım piçlik > "$TMP_RT/vulgar_valid.txt" 2>/dev/null
+if grep -q "MISSPELLED" "$TMP_RT/vulgar_valid.txt"; then
+  echo "FAIL: Intentional vulgar words were falsely rejected!"
+  cat "$TMP_RT/vulgar_valid.txt"
+  exit 1
+fi
+"$CR_TOOLS/build/bdict_tool" --query "$DICT_DIR/tr-TR-5-0.bdic" sikmk orosp pezevnk gotun tasak tasagim pezevngi pust yavsk piclik > "$TMP_RT/vulgar_sug.txt" 2>/dev/null
+if grep -E "(sikmek|sikme|orospu|pezevenk|pezevengi|götün|taşak|taşağım|puşt|yavşak|piçlik)" "$TMP_RT/vulgar_sug.txt"; then
+  echo "FAIL: Hunspell suggested vulgar word on near-miss typo!"
+  cat "$TMP_RT/vulgar_sug.txt"
+  exit 1
+fi
+echo "  PASS: RootAttribute::Vulgar NOSUGGEST guard verified (exact forms valid, 0 vulgar suggestions)!"
+
 echo ""
 echo "=================================================================="
 echo "[Step 5/5] Live Integration Verification Inside Google Chrome 158"

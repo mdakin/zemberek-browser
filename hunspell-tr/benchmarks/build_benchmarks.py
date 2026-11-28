@@ -7,7 +7,10 @@ import random
 import re
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.environ.get("ZEMBEREK_CORPUS_DIR", "data/turkish/refined_modern_2026")
+DATA_DIR = os.environ.get(
+    "ZEMBEREK_EVAL_DIR",
+    os.path.expanduser("~/data/turkish/eval_vault/formal_2025/refined_7_15"),
+)
 TDD_CSV = os.environ.get("TRSPELL10_CSV", os.path.join(BENCH_DIR, "trspell10.csv"))
 
 # Match Chrome SpellcheckWordIterator token shape (letters/digits with optional internal apostrophe)
