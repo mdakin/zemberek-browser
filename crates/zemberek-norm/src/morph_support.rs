@@ -202,6 +202,7 @@ pub struct MorphSummary {
     pub is_regular: bool,
     pub is_proper_or_abbr: bool,
     pub is_strict_regular_common: bool,
+    pub is_vulgar_only: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -391,10 +392,19 @@ impl<'a> LatticeMorphSupport<'a> {
         let mut seen_neg_verb = false;
         let mut seen_pos_verb = false;
         let mut seen_non_verb = false;
+        let mut seen_vulgar = false;
+        let mut seen_clean_lexical = false;
 
         for a in &wa.analyses {
             if a.is_unknown() {
                 continue;
+            }
+            if !a.is_runtime(graph) {
+                if a.is_vulgar(graph) {
+                    seen_vulgar = true;
+                } else {
+                    seen_clean_lexical = true;
+                }
             }
             if best_any.is_none() {
                 best_any = Some(a);
@@ -433,6 +443,7 @@ impl<'a> LatticeMorphSupport<'a> {
                 is_regular: clean_attested,
                 is_proper_or_abbr: has_apos,
                 is_strict_regular_common: false,
+                is_vulgar_only: false,
             };
         };
 
@@ -477,6 +488,7 @@ impl<'a> LatticeMorphSupport<'a> {
             is_regular: has_reg || proper_no_quote_deriv,
             is_proper_or_abbr: takes_apostrophe,
             is_strict_regular_common: !has_apos && has_reg,
+            is_vulgar_only: seen_vulgar && !seen_clean_lexical,
         }
     }
 
@@ -492,6 +504,33 @@ impl<'a> LatticeMorphSupport<'a> {
             && self
                 .summarize_morph(word_lower, dynamic, scratch)
                 .is_strict_regular_common
+    }
+
+    #[inline]
+    pub fn is_vulgar_only(
+        &self,
+        word_lower: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> bool {
+        !word_lower.is_empty()
+            && self
+                .summarize_morph(word_lower, dynamic, scratch)
+                .is_vulgar_only
+    }
+
+    pub fn contains_vulgar_word(
+        &self,
+        norm_lower: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> bool {
+        if !norm_lower.contains(' ') {
+            return self.is_vulgar_only(norm_lower, dynamic, scratch);
+        }
+        norm_lower
+            .split(' ')
+            .any(|part| self.is_vulgar_only(part, dynamic, scratch))
     }
 
     pub fn is_strict_proper_or_abbr_only(
@@ -798,6 +837,7 @@ impl<'a> LatticeMorphSupport<'a> {
             if !a.is_known_lexical(graph)
                 || !a.contains_informal_morpheme(fst)
                 || is_ext_interjection(a, graph)
+                || a.is_vulgar(graph)
             {
                 continue;
             }
@@ -831,7 +871,7 @@ impl<'a> LatticeMorphSupport<'a> {
         let mut morph_ids = Vec::with_capacity(16);
 
         for a in &wa.analyses {
-            if !a.is_known_lexical(graph) || is_ext_interjection(a, graph) {
+            if !a.is_known_lexical(graph) || is_ext_interjection(a, graph) || a.is_vulgar(graph) {
                 continue;
             }
             if a.contains_informal_morpheme(fst) {

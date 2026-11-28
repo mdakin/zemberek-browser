@@ -313,11 +313,12 @@ pub enum RootAttribute {
     PronunciationGuessed = 26,
     Informal = 27,
     LocaleEn = 28,
-    Unknown = 29,
+    Vulgar = 29,
+    Unknown = 30,
 }
 
 impl RootAttribute {
-    pub const COUNT: usize = 30;
+    pub const COUNT: usize = 31;
 
     #[inline]
     pub const fn bit(self) -> u32 {
@@ -356,7 +357,8 @@ impl RootAttribute {
             26 => Some(Self::PronunciationGuessed),
             27 => Some(Self::Informal),
             28 => Some(Self::LocaleEn),
-            29 => Some(Self::Unknown),
+            29 => Some(Self::Vulgar),
+            30 => Some(Self::Unknown),
             _ => None,
         }
     }
@@ -393,6 +395,7 @@ impl RootAttribute {
             Self::PronunciationGuessed => "PronunciationGuessed",
             Self::Informal => "Informal",
             Self::LocaleEn => "LocaleEn",
+            Self::Vulgar => "Vulgar",
             Self::Unknown => "Unknown",
         }
     }

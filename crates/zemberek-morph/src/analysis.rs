@@ -45,6 +45,23 @@ impl AnalysisItem {
         }
     }
 
+    #[inline]
+    pub fn is_vulgar(&self, graph: &LexiconGraph<'_>) -> bool {
+        match self {
+            Self::Static(id) => {
+                let it = graph.item(*id);
+                if it.root_attrs().contains(RootAttribute::Vulgar) {
+                    return true;
+                }
+                it.reference_item_id().is_some_and(|ref_id| {
+                    graph.item(ref_id).root_attrs().contains(RootAttribute::Vulgar)
+                })
+            }
+            Self::Runtime { root_attrs, .. } => root_attrs.contains(RootAttribute::Vulgar),
+            Self::Unknown => false,
+        }
+    }
+
     pub fn homonym_index(&self, graph: &LexiconGraph<'_>) -> u8 {
         match self {
             Self::Static(id) => graph.item(*id).homonym_index(),
@@ -203,6 +220,11 @@ impl SingleAnalysis {
         self.morphemes
             .iter()
             .any(|m| fst.morphemes[m.morpheme_id as usize].is_informal())
+    }
+
+    #[inline]
+    pub fn is_vulgar(&self, graph: &LexiconGraph<'_>) -> bool {
+        self.item.is_vulgar(graph)
     }
 
     pub fn copy_for(&self, new_item: AnalysisItem, new_stem: &str) -> Self {

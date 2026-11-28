@@ -237,43 +237,29 @@ impl<'a> SpanCandidateGenerator<'a> {
                     SRC_IDENTITY,
                     punct_tag,
                 ));
-                let mut merges = Vec::new();
-                add_multi_token_merges(
-                    self,
+            } else {
+                let par_entry = self.knowledge.view.lookup_p1(&tok.lower);
+                let slot = self.populate_slot_candidates(
                     &tokens,
                     i,
+                    &profile,
                     cap_here,
-                    profile.sentence_all_caps,
                     tok_case_ctx,
-                    &mut merges,
+                    par_entry,
                     dynamic,
                     scratch,
                 );
-                outgoing[i].extend(merges);
-                continue;
+                self.emit_pruned_slot_arcs(
+                    &tokens,
+                    i,
+                    tok,
+                    &slot,
+                    par_entry,
+                    &mut outgoing[i],
+                    dynamic,
+                    scratch,
+                );
             }
-
-            let par_entry = self.knowledge.view.lookup_p1(&tok.lower);
-            let slot = self.populate_slot_candidates(
-                &tokens,
-                i,
-                &profile,
-                cap_here,
-                tok_case_ctx,
-                par_entry,
-                dynamic,
-                scratch,
-            );
-            self.emit_pruned_slot_arcs(
-                &tokens,
-                i,
-                tok,
-                &slot,
-                par_entry,
-                &mut outgoing[i],
-                dynamic,
-                scratch,
-            );
             let mut merges = Vec::new();
             add_multi_token_merges(
                 self,
@@ -286,6 +272,7 @@ impl<'a> SpanCandidateGenerator<'a> {
                 dynamic,
                 scratch,
             );
+            merges.retain(|a| !self.morph.contains_vulgar_word(&a.norm_lower, dynamic, scratch));
             outgoing[i].extend(merges);
         }
 
@@ -353,7 +340,7 @@ impl<'a> SpanCandidateGenerator<'a> {
                 if upper_amb_i || !explicit_diac {
                     pure_ascii_words += 1;
                 }
-                if !reg {
+                if !reg || self.is_pure_ascii_vulgar(&t.lower, dynamic, scratch) {
                     oov_ascii_words += 1;
                 }
             }
@@ -484,49 +471,54 @@ impl<'a> SpanCandidateGenerator<'a> {
             par_entry.map_or(0.0, |pe| ln_f64(1.0 + (pe.keep_count as f64)) as f32);
 
         // 1. Identity candidate
-        let disharmonic_q = expected_prev_q != '\0'
-            && is_standalone_question_clitic(&tok.lower)
-            && tok.lower.chars().nth(1).is_some_and(|v| {
-                v != expected_prev_q && is_same_rounding_question_vowel(v, expected_prev_q)
-            });
-        let id_par_prob = if disharmonic_q {
-            raw_keep_prob.min(0.12)
-        } else {
-            raw_keep_prob
-        };
-        let id_par_log_cnt = if disharmonic_q {
-            raw_keep_log_cnt.min(1.0)
-        } else {
-            raw_keep_log_cnt
-        };
-        let id_surf = self.knowledge.truecase(
-            &tok.lower,
-            tok.shape,
-            &tok.surface,
-            cap_here,
-            profile.sentence_all_caps,
-            &self.morph,
-            tok_case_ctx,
-            dynamic,
-            scratch,
-        );
-        let id_src = SRC_IDENTITY
-            | if strict_known { SRC_FORMAL_MORPH } else { 0 }
-            | if par_entry.is_some_and(|pe| pe.keep_count > 0) {
-                SRC_PARALLEL_1TO1
+        let deasc_opt = profile.deasc_by_tok.as_ref().and_then(|v| v[i].as_deref());
+        if deasc_opt.is_none_or(|dl| dl == tok.lower)
+            || !self.is_pure_ascii_vulgar(&tok.lower, dynamic, scratch)
+        {
+            let disharmonic_q = expected_prev_q != '\0'
+                && is_standalone_question_clitic(&tok.lower)
+                && tok.lower.chars().nth(1).is_some_and(|v| {
+                    v != expected_prev_q && is_same_rounding_question_vowel(v, expected_prev_q)
+                });
+            let id_par_prob = if disharmonic_q {
+                raw_keep_prob.min(0.12)
             } else {
-                0
+                raw_keep_prob
             };
-        slot.add(
-            id_surf,
-            tok.lower.clone(),
-            id_src,
-            id_par_prob,
-            id_par_log_cnt,
-            0.0,
-            0.0,
-            0,
-        );
+            let id_par_log_cnt = if disharmonic_q {
+                raw_keep_log_cnt.min(1.0)
+            } else {
+                raw_keep_log_cnt
+            };
+            let id_surf = self.knowledge.truecase(
+                &tok.lower,
+                tok.shape,
+                &tok.surface,
+                cap_here,
+                profile.sentence_all_caps,
+                &self.morph,
+                tok_case_ctx,
+                dynamic,
+                scratch,
+            );
+            let id_src = SRC_IDENTITY
+                | if strict_known { SRC_FORMAL_MORPH } else { 0 }
+                | if par_entry.is_some_and(|pe| pe.keep_count > 0) {
+                    SRC_PARALLEL_1TO1
+                } else {
+                    0
+                };
+            slot.add(
+                id_surf,
+                tok.lower.clone(),
+                id_src,
+                id_par_prob,
+                id_par_log_cnt,
+                0.0,
+                0.0,
+                0,
+            );
+        }
 
         // 2. Parallel 1:N rewrite candidates
         if let Some(pe) = par_entry {
@@ -705,6 +697,7 @@ impl<'a> SpanCandidateGenerator<'a> {
                     scratch,
                 );
             }
+            self.prune_vulgar_drafts(&mut slot, &tok.lower, dynamic, scratch);
             add_ambiguity_preserving_splits(
                 &mut slot,
                 tok,
@@ -714,6 +707,7 @@ impl<'a> SpanCandidateGenerator<'a> {
                 dynamic,
                 scratch,
             );
+            self.prune_vulgar_drafts(&mut slot, &tok.lower, dynamic, scratch);
             if self.should_run_spell_checker(
                 &slot,
                 tok,
@@ -739,6 +733,7 @@ impl<'a> SpanCandidateGenerator<'a> {
                 );
             }
         }
+        self.prune_vulgar_drafts(&mut slot, &tok.lower, dynamic, scratch);
 
         if tok_case_ctx != 0 {
             let old_items = core::mem::take(&mut slot.items);
@@ -786,6 +781,32 @@ impl<'a> SpanCandidateGenerator<'a> {
         }
 
         slot
+    }
+
+    fn is_pure_ascii_vulgar(
+        &self,
+        word_lower: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) -> bool {
+        !has_explicit_turkish_diacritics(word_lower)
+            && self.morph.is_vulgar_only(word_lower, dynamic, scratch)
+    }
+
+    fn prune_vulgar_drafts(
+        &self,
+        slot: &mut SlotDrafts,
+        tok_lower: &str,
+        dynamic: Option<&DynamicStemTrie>,
+        scratch: &mut AnalyzerScratch,
+    ) {
+        slot.items.retain(|d| {
+            (d.source_mask & SRC_IDENTITY) != 0
+                || d.norm_lower == tok_lower
+                || !self
+                    .morph
+                    .contains_vulgar_word(&d.norm_lower, dynamic, scratch)
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
