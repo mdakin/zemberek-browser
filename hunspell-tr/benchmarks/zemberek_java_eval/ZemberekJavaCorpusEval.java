@@ -252,7 +252,8 @@ public class ZemberekJavaCorpusEval {
     if (zemberek.core.turkish.Turkish.LOCALE == null) {
       throw new IllegalStateException("Turkish.LOCALE is null");
     }
-    String corpusRoot = System.getenv().getOrDefault("TURKISH_CORPUS_ROOT", "data/turkish");
+    String corpusRoot = System.getenv().getOrDefault(
+        "TURKISH_CORPUS_ROOT", System.getProperty("user.home") + "/data/turkish");
     Path outDir = Path.of(
         System.getenv().getOrDefault("ZEMBEREK_EVAL_OUT", "hunspell-tr/benchmarks/zemberek_java_eval"));
     Files.createDirectories(outDir);
@@ -263,14 +264,14 @@ public class ZemberekJavaCorpusEval {
     System.out.printf("  Loaded Zemberek Java RootLexicon (%,d items) in %.2f s%n",
         sharedLexicon.size(), (System.nanoTime() - tInit) / 1e9);
 
-    System.out.println("\n=== [2/3] Scanning 1.63 GB Strictly Held-Out RAW Unfiltered Corpora ===");
+    System.out.println("\n=== [2/3] Scanning 1.63 GB Strictly Held-Out RAW Unfiltered Corpora (eval_vault/) ===");
     ConcurrentHashMap<String, FreqPair> counts = new ConcurrentHashMap<>(1 << 22);
     // 100% Raw, Unfiltered Formal Held-Out Corpora (colIdx = 0: 848 MB)
-    scanFile(Path.of(corpusRoot, "modern_formal_2020_2026/plain/wmt_news_2025.txt"), 0, counts);
-    scanFile(Path.of(corpusRoot, "modern_formal_2020_2026/plain/mevzuat_2025_clean.txt"), 0, counts);
+    scanFile(Path.of(corpusRoot, "eval_vault/formal_2025/wmt_news_2025.txt"), 0, counts);
+    scanFile(Path.of(corpusRoot, "eval_vault/formal_2025/mevzuat_2025_clean.txt"), 0, counts);
     // 100% Raw, Unfiltered Noisy User-Forum Corpora (colIdx = 1: 778 MB)
-    scanFile(Path.of(corpusRoot, "noisy/www.kizlarsoruyor.com.txt"), 1, counts);
-    scanFile(Path.of(corpusRoot, "raw/hukuki-net.txt"), 1, counts);
+    scanFile(Path.of(corpusRoot, "eval_vault/noisy_forum_eval/www.kizlarsoruyor.com.txt"), 1, counts);
+    scanFile(Path.of(corpusRoot, "eval_vault/noisy_forum_eval/hukuki-net.txt"), 1, counts);
 
     List<WordRow> rows = new ArrayList<>(counts.size());
     long sumFormal = 0, sumForum = 0;
