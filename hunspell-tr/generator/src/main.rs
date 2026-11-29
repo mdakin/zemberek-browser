@@ -449,6 +449,373 @@ fn enumerate_fst_suffixes(
     results
 }
 
+fn is_productive_l1_anchor_ending(s: &str) -> bool {
+    s.ends_with("yor")
+        || s.ends_with("makta")
+        || s.ends_with("mekte")
+        || s.ends_with("acak")
+        || s.ends_with("ecek")
+        || s.ends_with("acağ")
+        || s.ends_with("eceğ")
+        || s.ends_with("dık")
+        || s.ends_with("dik")
+        || s.ends_with("duk")
+        || s.ends_with("dük")
+        || s.ends_with("tık")
+        || s.ends_with("tik")
+        || s.ends_with("tuk")
+        || s.ends_with("tük")
+        || s.ends_with("dığ")
+        || s.ends_with("diğ")
+        || s.ends_with("duğ")
+        || s.ends_with("düğ")
+        || s.ends_with("tığ")
+        || s.ends_with("tiğ")
+        || s.ends_with("tuğ")
+        || s.ends_with("tüğ")
+        || s.ends_with("malı")
+        || s.ends_with("meli")
+        || s.ends_with("sa")
+        || s.ends_with("se")
+        || s.ends_with("maz")
+        || s.ends_with("mez")
+        || s.ends_with("bilir")
+        || s.ends_with("ır")
+        || s.ends_with("ir")
+        || s.ends_with("ur")
+        || s.ends_with("ür")
+        || s.ends_with("ar")
+        || s.ends_with("er")
+        || s.ends_with("mış")
+        || s.ends_with("miş")
+        || s.ends_with("muş")
+        || s.ends_with("müş")
+        || s.ends_with("dı")
+        || s.ends_with("di")
+        || s.ends_with("du")
+        || s.ends_with("dü")
+        || s.ends_with("tı")
+        || s.ends_with("ti")
+        || s.ends_with("tu")
+        || s.ends_with("tü")
+        || s.ends_with("ma")
+        || s.ends_with("me")
+        || s.ends_with("mak")
+        || s.ends_with("mek")
+        || s.ends_with("ası")
+        || s.ends_with("esi")
+        || s.ends_with("abil")
+        || s.ends_with("ebil")
+        || s.ends_with("laş")
+        || s.ends_with("leş")
+        || s.ends_with("laştır")
+        || s.ends_with("leştir")
+        || s.ends_with("lan")
+        || s.ends_with("len")
+        || s.ends_with("landır")
+        || s.ends_with("lendir")
+        || s.ends_with("ıl")
+        || s.ends_with("il")
+        || s.ends_with("ul")
+        || s.ends_with("ül")
+        || s.ends_with("ın")
+        || s.ends_with("in")
+        || s.ends_with("un")
+        || s.ends_with("ün")
+        || s.ends_with("dır")
+        || s.ends_with("dir")
+        || s.ends_with("dur")
+        || s.ends_with("dür")
+        || s.ends_with("tır")
+        || s.ends_with("tir")
+        || s.ends_with("tur")
+        || s.ends_with("tür")
+        || s.ends_with("lar")
+        || s.ends_with("ler")
+        || s.ends_with("ları")
+        || s.ends_with("leri")
+        || s.ends_with("lık")
+        || s.ends_with("lik")
+        || s.ends_with("luk")
+        || s.ends_with("lük")
+        || s.ends_with("lığ")
+        || s.ends_with("liğ")
+        || s.ends_with("luğ")
+        || s.ends_with("lüğ")
+        || s.ends_with("ıcı")
+        || s.ends_with("ici")
+        || s.ends_with("ucu")
+        || s.ends_with("ücü")
+        || s.ends_with("ki")
+}
+
+fn is_non_productive_stacked_deriv_arc(surf: &str) -> bool {
+    matches!(
+        surf,
+        "cık"
+            | "cik"
+            | "cuk"
+            | "cük"
+            | "çık"
+            | "çik"
+            | "çuk"
+            | "çük"
+            | "cığ"
+            | "ciğ"
+            | "cuğ"
+            | "cüğ"
+            | "çığ"
+            | "çiğ"
+            | "çuğ"
+            | "çüğ"
+            | "cağız"
+            | "ceğiz"
+            | "çağız"
+            | "çeğiz"
+            | "gil"
+            | "ımsı"
+            | "imsi"
+            | "umsu"
+            | "ümsü"
+            | "msı"
+            | "msi"
+            | "msu"
+            | "msü"
+            | "mtırak"
+            | "leyin"
+            | "cene"
+            | "cana"
+    )
+}
+
+/// Automatically discovers productive Layer-1 prefixes `u` directly from Zemberek's `MorphFstView`
+/// up to `3` surface morphemes (`4` for verbal/denominal voice+ability+tense/inf2 chains), enabling
+/// a true `5-6` morpheme FST horizon (`L1 <= 3..4` + `L2 <= 2..3`) without hand-maintained probe lists.
+fn enumerate_fst_l1_anchors(morph: &TurkishMorphology<'_>, key: ParadigmKey) -> FxHashSet<String> {
+    if key.apostrophe_mode != 0 {
+        return FxHashSet::default();
+    }
+    let fst = &morph.fst;
+    let bridge = &morph.graph.bridge;
+    let root_ctx = key.to_root_ctx();
+    let ppos = PrimaryPos::from_u8(key.primary_pos).unwrap_or(PrimaryPos::Noun);
+    let abs_state = bridge.mat_state(key.mat_entry_state).abstract_state_id;
+    let init_flags = if fst.abstract_states[abs_state as usize].is_derivative() {
+        PathNode::FLAG_CONTAINS_DERIVATION
+    } else {
+        0
+    };
+
+    #[derive(Clone)]
+    struct AnchorExtra {
+        suf: String,
+        surf_steps: u8,
+        deriv_count: u8,
+        is_verbal_chain: bool,
+    }
+
+    let mut arena = Vec::with_capacity(4096);
+    let mut extras = Vec::with_capacity(4096);
+    arena.push(PathNode {
+        parent: PathNode::NONE,
+        mat_state: key.mat_entry_state,
+        abs_state,
+        surf_id: 0,
+        tail_byte_idx: 0,
+        length: 1,
+        flags: init_flags,
+    });
+    extras.push(AnchorExtra {
+        suf: String::new(),
+        surf_steps: 0,
+        deriv_count: 0,
+        is_verbal_chain: ppos == PrimaryPos::Verb,
+    });
+
+    let mut cur_level = vec![0usize];
+    let mut next_level = Vec::new();
+    let mut anchors = FxHashSet::default();
+
+    for _depth in 0..14 {
+        if cur_level.is_empty() {
+            break;
+        }
+        next_level.clear();
+        for &node_idx in &cur_level {
+            let path = arena[node_idx];
+            let ext = extras[node_idx].clone();
+            if arena.len() > 60_000 || has_excessive_cycle(&arena, node_idx) {
+                continue;
+            }
+
+            for &arc in fst.outgoing_arcs(path.mat_state) {
+                if arc.is_informal() {
+                    continue;
+                }
+                let tgt_mat = arc.target_mat_state();
+                let tgt_abs = bridge.mat_state(tgt_mat).abstract_state_id;
+                let is_deriv = fst.abstract_states[tgt_abs as usize].is_derivative();
+                let new_deriv = ext.deriv_count + u8::from(is_deriv);
+                if new_deriv > 3 {
+                    continue;
+                }
+
+                let surf = if arc.has_surface_form() {
+                    fst.surface_str(arc.surf_id())
+                } else {
+                    ""
+                };
+                if !surf.is_empty() && is_non_productive_stacked_deriv_arc(surf) && ext.surf_steps >= 1 {
+                    continue;
+                }
+                if surf == "gil" || surf == "mtırak" || surf == "leyin" || surf == "cene" || surf == "cana" {
+                    continue;
+                }
+
+                let is_vchain = ext.is_verbal_chain
+                    || matches!(surf, "laş" | "leş" | "lan" | "len");
+                let step_cap = if is_vchain { 4u8 } else { 3u8 };
+                let new_surf_steps = ext.surf_steps + u8::from(!surf.is_empty());
+                if new_surf_steps > step_cap || ext.suf.len() + surf.len() > 24 {
+                    continue;
+                }
+
+                if !eval_condition_rpn(fst, arc.cond_prog_idx(), root_ctx, &arena, node_idx, true) {
+                    continue;
+                }
+
+                let mut fl = path.flags;
+                if is_deriv {
+                    fl |= PathNode::FLAG_CONTAINS_DERIVATION;
+                }
+                if !surf.is_empty() {
+                    fl |= PathNode::FLAG_CONTAINS_SUFFIX_SURFACE;
+                }
+                let mut new_suf = String::with_capacity(ext.suf.len() + surf.len());
+                new_suf.push_str(&ext.suf);
+                new_suf.push_str(surf);
+
+                if !surf.is_empty()
+                    && !new_suf.ends_with("abile")
+                    && !new_suf.ends_with("ebile")
+                    && is_productive_l1_anchor_ending(&new_suf)
+                {
+                    if new_suf.ends_with("dık")
+                        || new_suf.ends_with("duk")
+                        || new_suf.ends_with("tık")
+                        || new_suf.ends_with("tuk")
+                        || new_suf.ends_with("acak")
+                    {
+                        anchors.insert(format!("{new_suf}lar"));
+                        anchors.insert(format!("{new_suf}ları"));
+                    } else if new_suf.ends_with("dik")
+                        || new_suf.ends_with("dük")
+                        || new_suf.ends_with("tik")
+                        || new_suf.ends_with("tük")
+                        || new_suf.ends_with("ecek")
+                    {
+                        anchors.insert(format!("{new_suf}ler"));
+                        anchors.insert(format!("{new_suf}leri"));
+                    }
+                    anchors.insert(new_suf.clone());
+                }
+
+                // Crucial Memory & Precision Guard: Only continue BFS past `surf` if `surf` is a
+                // genuine productive stem-forming morpheme:
+                // 1) Denominal (`-laş/-leş/-lan/-len` or step-0 `-sız/-siz/-suz/-süz`),
+                // 2) Verbal Voice (`Pass/Refl` `-ıl/-ın/-n`, `Caus` `-dır/-tır/-t/-ır/-ar/-ıt/-rt`),
+                // 3) Verbal Polarity / Ability (`Neg` `-m/-ma/-me`, `Able` `-(y)abil`, `Unable` `-(y)am/-(y)ama`).
+                // Never traverse obscure compound auxiliaries (`-yagör/-yegel`) or stacked nominalizations (`-mezlik+leş`, `-tik+sel+len`, `-cağız+lık`)!
+                let is_denom_open = ext.surf_steps == 0
+                    && matches!(surf, "laş" | "leş" | "lan" | "len" | "sız" | "siz" | "suz" | "süz");
+                let is_after_sız_denom = ext.surf_steps == 1
+                    && matches!(ext.suf.as_str(), "sız" | "siz" | "suz" | "süz")
+                    && matches!(surf, "laş" | "leş" | "lan" | "len");
+                let is_voice_or_pol_arc = is_vchain
+                    && ((is_deriv && matches!(surf, "a" | "e" | "ya" | "ye"))
+                        || matches!(
+                            surf,
+                            "ıl" | "il"
+                                | "ul"
+                                | "ül"
+                                | "ın"
+                                | "in"
+                                | "un"
+                                | "ün"
+                                | "n"
+                                | "ış"
+                                | "iş"
+                                | "uş"
+                                | "üş"
+                                | "ş"
+                                | "dır"
+                                | "dir"
+                                | "dur"
+                                | "dür"
+                                | "tır"
+                                | "tir"
+                                | "tur"
+                                | "tür"
+                                | "t"
+                                | "ır"
+                                | "ir"
+                                | "ur"
+                                | "ür"
+                                | "ar"
+                                | "er"
+                                | "ıt"
+                                | "it"
+                                | "ut"
+                                | "üt"
+                                | "rt"
+                                | "m"
+                                | "ma"
+                                | "me"
+                                | "am"
+                                | "em"
+                                | "yam"
+                                | "yem"
+                                | "ama"
+                                | "eme"
+                                | "yama"
+                                | "yeme"
+                                | "abil"
+                                | "ebil"
+                                | "yabil"
+                                | "yebil"
+                        ));
+                let is_stem_forming_arc = is_denom_open || is_after_sız_denom || is_voice_or_pol_arc;
+                if !surf.is_empty() && !is_stem_forming_arc {
+                    continue;
+                }
+
+                let nidx = arena.len();
+                if nidx >= u16::MAX as usize - 2 {
+                    break;
+                }
+                arena.push(PathNode {
+                    parent: node_idx as u16,
+                    mat_state: tgt_mat,
+                    abs_state: tgt_abs,
+                    surf_id: arc.surf_id(),
+                    tail_byte_idx: new_suf.len() as u16,
+                    length: path.length.saturating_add(1),
+                    flags: fl,
+                });
+                extras.push(AnchorExtra {
+                    suf: new_suf,
+                    surf_steps: new_surf_steps,
+                    deriv_count: new_deriv,
+                    is_verbal_chain: is_vchain,
+                });
+                next_level.push(nidx);
+            }
+        }
+        std::mem::swap(&mut cur_level, &mut next_level);
+    }
+    anchors
+}
+
 /// Traverses `StemTrieView` to collect all `(stem_surface, PackedStemTarget)` pairs.
 fn collect_all_stem_transitions(morph: &TurkishMorphology<'_>) -> Vec<(String, PackedStemTarget)> {
     let trie = &morph.graph.stem_trie;
@@ -658,6 +1025,53 @@ fn scan_training_corpora() -> FxHashMap<String, u32> {
     merged
 }
 
+/// Scans disjoint non-eval conversational Turkish corpora (`corpora/conversational_subtitles/`)
+/// used EXCLUSIVELY by `mine_empirical_suffixes` (where every suffix must pass `fst_accepts_suffix`,
+/// so zero informal/OOV stems ever enter `.dic`!).
+fn scan_conversational_suffix_corpora() -> FxHashMap<String, u32> {
+    let conv_dir = resolve_corpus_root().join("corpora/conversational_subtitles");
+    if !conv_dir.is_dir() {
+        return FxHashMap::default();
+    }
+    let files = [
+        ("subtitle-tr-10M-sentences.txt", 3_500_000usize),
+        ("onedio.com.txt", 1_500_000usize),
+    ];
+    let per_file: Vec<FxHashMap<String, u32>> = files
+        .par_iter()
+        .map(|(fname, max_lines)| {
+            let path = conv_dir.join(fname);
+            let mut local = FxHashMap::default();
+            let Ok(file) = File::open(&path) else {
+                return local;
+            };
+            let reader = BufReader::with_capacity(1 << 20, file);
+            for (li, line_res) in reader.lines().enumerate() {
+                if li >= *max_lines {
+                    break;
+                }
+                let Ok(line) = line_res else { continue };
+                for raw in line.split(|c: char| !c.is_alphabetic()) {
+                    if raw.len() >= 6 && raw.len() <= 48 && raw.chars().next().is_some_and(char::is_lowercase) {
+                        *local.entry(raw.to_string()).or_insert(0) += 1;
+                    }
+                }
+            }
+            local
+        })
+        .collect();
+
+    let mut merged = FxHashMap::default();
+    for map in per_file {
+        for (k, v) in map {
+            if v >= 2 {
+                *merged.entry(k).or_insert(0u32) = merged.get(&k).copied().unwrap_or(0).saturating_add(v);
+            }
+        }
+    }
+    merged
+}
+
 /// Defines pure, 100%-co-occurring Outer (Layer 2) Suffix Continuation Blocks for high-ratio 2-fold factorization.
 fn build_candidate_layer2_blocks() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
@@ -703,9 +1117,9 @@ fn build_candidate_layer2_blocks() -> Vec<(&'static str, Vec<&'static str>)> {
             "lerine", "lerini", "lerinde", "lerinden", "leriyle", "lerindeki",
         ]),
         // 1b. Infinitive `-mak/-mek` outer case/copula (no plural `-lar`)
-        ("InfCons_back", vec!["ta", "tan", "taki", "la", "tır", "tense", "tansa"]),
-        ("InfCons_front", vec!["te", "ten", "teki", "le", "tir", "tense"]),
-        // 1c. Nominal Case + Plural + P3-Case after Vowel-ending L1 derivations (`-cı/-ci`, `-lı/-li`, `-ma/-me`, `-ca/-ce` — no `"la"/"le"`, since `NomBuf_*` provides `"yla"/"yle"`!)
+        ("InfCons_back", vec!["ta", "tan", "taki", "la", "tır", "tansa", "ken", "sa", "tı", "mış"]),
+        ("InfCons_front", vec!["te", "ten", "teki", "le", "tir", "tense", "ken", "se", "ti", "miş"]),
+        // 1c. Nominal Case + Plural + P3-Case after Vowel-ending L1 derivations (`-cı/-ci`, `-lı/-li`, `-ca/-ce`)
         ("NomAfterVow_a_ı", vec![
             "da", "dan", "daki", "dakiler", "dır", "dırlar",
             "lar", "ları", "ların", "lara", "larda", "lardan", "larla", "lardaki", "larca", "lardır", "larıdır", "larınca",
@@ -726,205 +1140,271 @@ fn build_candidate_layer2_blocks() -> Vec<(&'static str, Vec<&'static str>)> {
             "ler", "leri", "lerin", "lere", "lerde", "lerden", "lerle", "lerdeki", "lerce", "lerdir", "leridir", "lerince",
             "lerine", "lerini", "lerinde", "lerinden", "leriyle", "lerindeki",
         ]),
-        // 1d. Invariant tails after ANY `-*ki` suffix (`daki, deki, ndaki, ndeki, mdaki, mdeki, sındaki, sindeki`)
+        // 1d. Invariant tails after ANY `-*ki` suffix (`daki, deki, ndaki, ndeki, mdaki, mdeki, inki, ınki, minki, larınki`)
+        // Excludes `"lerce"` (`*anneminkilerce` rejected by Zemberek on Gen+Rel) so `AfterKi_tails` attaches universally to both `-daki` and `-inki`!
         ("AfterKi_tails", vec![
             "ne", "ni", "nin", "nde", "nden", "yle", "dir",
-            "ler", "lere", "leri", "lerin", "lerde", "lerden", "lerle", "lerce", "lerdir",
+            "ler", "lere", "leri", "lerin", "lerde", "lerden", "lerle", "lerdir",
         ]),
-        // 1e. Buffer-vowel Nominal Copula (`kilolusun`, `namusluyum`, `haklısındır`, `haklıysam`, `farkındasındır`)
-        ("NomBufCop_a_ı", vec!["yım", "sın", "yız", "sınız", "ydı", "ydım", "ymış", "ysa", "ysam", "ysan", "ysanız", "sındır"]),
-        ("NomBufCop_e_i", vec!["yim", "sin", "yiz", "siniz", "ydi", "ydim", "ymiş", "yse", "ysem", "ysen", "yseniz", "sindir"]),
-        ("NomBufCop_o_u", vec!["yum", "sun", "yuz", "sunuz", "ydu", "ydum", "ymuş", "ysa", "ysam", "ysan", "ysanız", "sundur"]),
-        ("NomBufCop_ö_ü", vec!["yüm", "sün", "yüz", "sünüz", "ydü", "ydüm", "ymüş", "yse", "ysem", "ysen", "yseniz", "sündür"]),
-        // 1f. Partitive Plural Ablative Copula (`diyenlerdenim`, `olanlardanım`, `insanlardansın`)
-        ("AfterLarAblCop_back", vec!["danım", "dansın", "danız", "dansınız"]),
-        ("AfterLerAblCop_front", vec!["denim", "densin", "deniz", "densiniz"]),
-        // 2. Pure Case + Possessive-Case after Plural `-lar/-ler` (no double `-larlar`, no `-ınca` so PastPart `-dıklar` matches 100%!)
+        // 1e. Buffer-vowel Nominal Copula (`kilolusun`, `sabırlıyımdır`, `neşeliyimdir`, `haklısındır`, `evdesindir`, `farkındasındır`)
+        ("NomBufCop_a_ı", vec!["yım", "sın", "yız", "sınız", "ydı", "ydım", "ydın", "ydık", "ydınız", "ymış", "ymışım", "ymışsın", "ymışız", "ysa", "ysam", "ysan", "ysak", "ysanız", "yken", "yımdır", "sındır", "yızdır", "sınızdır"]),
+        ("NomBufCop_e_i", vec!["yim", "sin", "yiz", "siniz", "ydi", "ydim", "ydin", "ydik", "ydiniz", "ymiş", "ymişim", "ymişsin", "ymişiz", "yse", "ysem", "ysen", "ysek", "yseniz", "yken", "yimdir", "sindir", "yizdir", "sinizdir"]),
+        ("NomBufCop_o_u", vec!["yum", "sun", "yuz", "sunuz", "ydu", "ydum", "ydun", "yduk", "ydunuz", "ymuş", "ymuşum", "ymuşsun", "ymuşuz", "ysa", "ysam", "ysan", "ysak", "ysanız", "yken", "yumdur", "sundur", "yuzdur", "sunuzdur"]),
+        ("NomBufCop_ö_ü", vec!["yüm", "sün", "yüz", "sünüz", "ydü", "ydüm", "ydün", "ydük", "ydünüz", "ymüş", "ymüşüm", "ymüşsün", "ymüşüz", "yse", "ysem", "ysen", "ysek", "yseniz", "yken", "yümdür", "sündür", "yüzdür", "sünüzdür"]),
+        // 1f. Partitive Plural Ablative Copula (`diyenlerdenim`, `edilenlerdendi`, `diyenlerdensen`, `başlayanlardansanız`)
+        ("AfterLarAblCop_back", vec!["danım", "dansın", "danız", "dansınız", "dandı", "dandım", "dandın", "dandık", "danmış", "dansam", "dansan", "dansak", "dansanız"]),
+        ("AfterLerAblCop_front", vec!["denim", "densin", "deniz", "densiniz", "dendi", "dendim", "dendin", "dendik", "denmiş", "densem", "densen", "densek", "denseniz"]),
+        // 2. Pure Case + Possessive-Case + Possessive-Ablative-Copula after Plural `-lar/-ler` (`öğrencilerimizdendi`, `arkadaşlarımızdandı`, `yaptıklarımızdandı`!)
         ("AfterLar_back", vec![
             "ı", "a", "da", "dan", "daki", "ın", "la", "ca", "dır",
-            "ım", "ıma", "ımı", "ımda", "ımdan", "ımın", "ımla",
-            "ımız", "ımıza", "ımızı", "ımızda", "ımızdan", "ımızın", "ımızla",
-            "ınız", "ınıza", "ınızı", "ınızda", "ınızdan", "ınızın", "ınızla",
-            "ına", "ını", "ında", "ından", "ındaki", "ındakiler", "ındakileri", "ıyla", "ıdır",
+            "ım", "ıma", "ımı", "ımda", "ımdan", "ımdandı", "ımdandır", "ımdansa", "ımın", "ımla",
+            "ımız", "ımıza", "ımızı", "ımızda", "ımızdan", "ımızdandı", "ımızdandır", "ımızdansa", "ımızın", "ımızla",
+            "ınız", "ınıza", "ınızı", "ınızda", "ınızdan", "ınızdandı", "ınızdandır", "ınızdansa", "ınızın", "ınızla",
+            "ına", "ını", "ında", "ından", "ındandı", "ındandır", "ındansa", "ındaki", "ındakiler", "ındakileri", "ıyla", "ıdır",
         ]),
         ("AfterLer_front", vec![
             "i", "e", "de", "den", "deki", "in", "le", "ce", "dir",
-            "im", "ime", "imi", "imde", "imden", "imin", "imle",
-            "imiz", "imize", "imizi", "imizde", "imizden", "imizin", "imizle",
-            "iniz", "inize", "inizi", "inizde", "inizden", "inizin", "inizle",
-            "ine", "ini", "inde", "inden", "indeki", "indekiler", "indekileri", "iyle", "idir",
+            "im", "ime", "imi", "imde", "imden", "imdendi", "imdendir", "imdense", "imin", "imle",
+            "imiz", "imize", "imizi", "imizde", "imizden", "imizdendi", "imizdendir", "imizdense", "imizin", "imizle",
+            "iniz", "inize", "inizi", "inizde", "inizden", "inizdendi", "inizdendir", "inizdense", "inizin", "inizle",
+            "ine", "ini", "inde", "inden", "indendi", "indendir", "indense", "indeki", "indekiler", "indekileri", "iyle", "idir",
         ]),
-        // 3. Vowel-initial Possessive + Case (fires on `lığ`, `cığ`, `dığ`, `acağ`, `abildiğ`, `abileceğ`, `madığ`, `mayacağ` — no `-ınca` so FutPart `-acağ` matches 100%!)
+        // 2b. Nominal Plural Locative & Possessive Copulas (`şehirlerdeydik`, `yaşlardasın`, `dostlarınızdır`, `günlerimdi`, `kızlardansa`, `insanlarındanım`)
+        ("NomPluralCop_back", vec![
+            "dansa", "dayım", "dasın", "dayız", "dasınız", "daydı", "daydım", "daydın", "daydık", "daymış", "dayken",
+            "ımdır", "ındır", "ımızdır", "ınızdır", "ımdı", "ındı", "ımızdı", "ınızdı",
+            "ındanım", "ındansın", "ımdaydı", "ımızdaydı", "ımızdaydık", "ınızdaydı", "ındaydı",
+        ]),
+        ("NomPluralCop_front", vec![
+            "dense", "deyim", "desin", "deyiz", "desiniz", "deydi", "deydim", "deydin", "deydik", "deymiş", "deyken",
+            "imdir", "indir", "imizdir", "inizdir", "imdi", "indi", "imizdi", "inizdi",
+            "indenim", "indensin", "imdeydi", "imizdeydi", "imizdeydik", "inizdeydi", "indeydi",
+        ]),
+        // 3. Vowel-initial Possessive + Case + Copula (fires on `lığ`, `cığ`, `dığ`, `acağ`, `abildiğ`, `abileceğ`, `madığ`, `mayacağ`)
         ("NomVow_a_ı", vec![
-            "ı", "a", "ın", "ına", "ını", "ında", "ından", "ındaki", "ındakiler", "ındakileri", "ıyla", "ınla", "ının", "ıdır", "ıydı", "ıysa",
-            "ım", "ıma", "ımı", "ımda", "ımdan", "ımdaki", "ımdakileri", "ımın", "ımla",
-            "ımız", "ımıza", "ımızı", "ımızda", "ımızdan", "ımızın", "ımızla",
-            "ınız", "ınıza", "ınızı", "ınızda", "ınızdan", "ınızın", "ınızla",
+            "ı", "a", "ın", "ına", "ını", "ında", "ından", "ındandı", "ındandır", "ındaysa", "ındaydı", "ındaki", "ındakiler", "ındakileri", "ıyla", "ınla", "ının", "ıdır", "ıydı", "ıysa", "ındır",
+            "ım", "ıma", "ımı", "ımda", "ımdan", "ımdandı", "ımdandır", "ımdaki", "ımdakileri", "ımın", "ımla", "ımdır",
+            "ımız", "ımıza", "ımızı", "ımızda", "ımızdan", "ımızdandı", "ımızdandır", "ımızın", "ımızla", "ımızdır",
+            "ınız", "ınıza", "ınızı", "ınızda", "ınızdan", "ınızdandı", "ınızdandır", "ınızın", "ınızla", "ınızdır",
         ]),
         ("NomVow_e_i", vec![
-            "i", "e", "in", "ine", "ini", "inde", "inden", "indeki", "indekiler", "indekileri", "iyle", "inle", "inin", "idir", "iydi", "iyse",
-            "im", "ime", "imi", "imde", "imden", "imdeki", "imdekileri", "imin", "imle",
-            "imiz", "imize", "imizi", "imizde", "imizden", "imizin", "imizle",
-            "iniz", "inize", "inizi", "inizde", "inizden", "inizin", "inizle",
+            "i", "e", "in", "ine", "ini", "inde", "inden", "indendi", "indendir", "indeyse", "indeydi", "indeki", "indekiler", "indekileri", "iyle", "inle", "inin", "idir", "iydi", "iyse", "indir",
+            "im", "ime", "imi", "imde", "imden", "imdendi", "imdendir", "imdeki", "imdekileri", "imin", "imle", "imdir",
+            "imiz", "imize", "imizi", "imizde", "imizden", "imizdendi", "imizdendir", "imizin", "imizle", "imizdir",
+            "iniz", "inize", "inizi", "inizde", "inizden", "inizdendi", "inizdendir", "inizin", "inizle", "inizdir",
         ]),
         ("NomVow_o_u", vec![
-            "u", "a", "un", "una", "unu", "unda", "undan", "undaki", "undakiler", "undakileri", "uyla", "unla", "unun", "udur", "uydu", "uysa",
-            "um", "uma", "umu", "umda", "umdan", "umdaki", "umdakileri", "umun", "umla",
-            "umuz", "umuza", "umuzu", "umuzda", "umuzdan", "umuzun", "umuzla",
-            "unuz", "unuza", "unuzu", "unuzda", "unuzdan", "unuzun", "unuzla",
+            "u", "a", "un", "una", "unu", "unda", "undan", "undandı", "undandır", "undaysa", "undaydı", "undaki", "undakiler", "undakileri", "uyla", "unla", "unun", "udur", "uydu", "uysa", "undur",
+            "um", "uma", "umu", "umda", "umdan", "umdandı", "umdandır", "umdaki", "umdakileri", "umun", "umla", "umdur",
+            "umuz", "umuza", "umuzu", "umuzda", "umuzdan", "umuzdandı", "umuzdandır", "umuzun", "umuzla", "umuzdur",
+            "unuz", "unuza", "unuzu", "unuzda", "unuzdan", "unuzdandı", "unuzdandır", "unuzun", "unuzla", "unuzdur",
         ]),
         ("NomVow_ö_ü", vec![
-            "ü", "e", "ün", "üne", "ünü", "ünde", "ünden", "ündeki", "ündekiler", "ündekileri", "üyle", "ünle", "ünün", "üdür", "üydü", "üyse",
-            "üm", "üme", "ümü", "ümde", "ümden", "ümdeki", "ümdekileri", "ümün", "ümle",
-            "ümüz", "ümüze", "ümüzü", "ümüzde", "ümüzden", "ümüzün", "ümüzle",
-            "ünüz", "ünüze", "ünüzü", "ünüzde", "ünüzden", "ünüzün", "ünüzle",
+            "ü", "e", "ün", "üne", "ünü", "ünde", "ünden", "ündendi", "ündendir", "ündeyse", "ündeydi", "ündeki", "ündekiler", "ündekileri", "üyle", "ünle", "ünün", "üdür", "üydü", "üyse", "ündür",
+            "üm", "üme", "ümü", "ümde", "ümden", "ümdendi", "ümdendir", "ümdeki", "ümdekileri", "ümün", "ümle", "ümdür",
+            "ümüz", "ümüze", "ümüzü", "ümüzde", "ümüzden", "ümüzdendi", "ümüzdendir", "ümüzün", "ümüzle", "ümüzdür",
+            "ünüz", "ünüze", "ünüzü", "ünüzde", "ünüzden", "ünüzdendi", "ünüzdendir", "ünüzün", "ünüzle", "ünüzdür",
         ]),
         // 4. Buffer-vowel Nominal Case + Possessive (including P2sg `n, na, nı, nda, ndan, nın, nla` & `-mdaki/-ndaki`!)
         ("NomBuf_a_ı", vec![
             "yı", "ya", "nın", "yla",
-            "sı", "sına", "sını", "sında", "sından", "sındaki", "sındakiler", "sındakileri", "sıyla", "sının", "sınca", "sındır", "sıydı",
-            "m", "ma", "mı", "mda", "mdan", "mdaki", "mdakine", "mdakinin", "mın", "mla",
-            "n", "na", "nı", "nda", "ndan", "ndaki", "ndakine", "ndakinin", "nla",
-            "mız", "mıza", "mızı", "mızda", "mızdan", "mızın", "mızla",
-            "nız", "nıza", "nızı", "nızda", "nızdan", "nızın", "nızla",
+            "sı", "sına", "sını", "sında", "sından", "sındandı", "sındandır", "sındaki", "sındakiler", "sındakileri", "sıyla", "sının", "sınca", "sındır", "sıdır", "sıydı", "sıydım", "sıydın", "sıydık", "sıymış", "sıysa",
+            "m", "ma", "mı", "mda", "mdan", "mdandı", "mdandır", "mdaki", "mdakine", "mdakinin", "mın", "mla", "mdı", "mdır",
+            "n", "na", "nı", "nda", "ndan", "ndandı", "ndandır", "ndaki", "ndakine", "ndakinin", "nla", "ndı", "ndır",
+            "mız", "mıza", "mızı", "mızda", "mızdan", "mızdandı", "mızdandır", "mızın", "mızla", "mızdı", "mızdır",
+            "nız", "nıza", "nızı", "nızda", "nızdan", "nızdandı", "nızdandır", "nızın", "nızla", "nızdı", "nızdır",
         ]),
         ("NomBuf_e_i", vec![
             "yi", "ye", "nin", "yle",
-            "si", "sine", "sini", "sinde", "sinden", "sindeki", "sindekiler", "sindekileri", "siyle", "sinin", "since", "sindir", "siydi",
-            "m", "me", "mi", "mde", "mden", "mdeki", "mdekine", "mdekinin", "min", "mle",
-            "n", "ne", "ni", "nde", "nden", "ndeki", "ndekine", "ndekinin", "nle",
-            "miz", "mize", "mizi", "mizde", "mizden", "mizin", "mizle",
-            "niz", "nize", "nizi", "nizde", "nizden", "nizin", "nizle",
+            "si", "sine", "sini", "sinde", "sinden", "sindendi", "sindendir", "sindeki", "sindekiler", "sindekileri", "siyle", "sinin", "since", "sindir", "sidir", "siydi", "siydim", "siydin", "siydik", "siymiş", "siyse",
+            "m", "me", "mi", "mde", "mden", "mdendi", "mdendir", "mdeki", "mdekine", "mdekinin", "min", "mle", "mdi", "mdir",
+            "n", "ne", "ni", "nde", "nden", "ndendi", "ndendir", "ndeki", "ndekine", "ndekinin", "nle", "ndi", "ndir",
+            "miz", "mize", "mizi", "mizde", "mizden", "mizdendi", "mizdendir", "mizin", "mizle", "mizdi", "mizdir",
+            "niz", "nize", "nizi", "nizde", "nizden", "nizdendi", "nizdendir", "nizin", "nizle", "nizdi", "nizdir",
         ]),
         ("NomBuf_o_u", vec![
             "yu", "ya", "nun", "yla",
-            "su", "suna", "sunu", "sunda", "sundan", "sundaki", "sundakiler", "sundakileri", "suyla", "sunun", "sunca", "sundur", "suydu",
-            "m", "ma", "mu", "mda", "mdan", "mdaki", "mdakine", "mdakinin", "mun", "mla",
-            "n", "na", "nu", "nda", "ndan", "ndaki", "ndakine", "ndakinin", "nla",
-            "muz", "muza", "muzu", "muzda", "muzdan", "muzun", "muzla",
-            "nuz", "nuza", "nuzu", "nuzda", "nuzdan", "nuzun", "nuzla",
+            "su", "suna", "sunu", "sunda", "sundan", "sundandı", "sundandır", "sundaki", "sundakiler", "sundakileri", "suyla", "sunun", "sunca", "sundur", "sudur", "suydu", "suydum", "suydun", "suyduk", "suymuş", "suysa",
+            "m", "ma", "mu", "mda", "mdan", "mdandı", "mdandır", "mdaki", "mdakine", "mdakinin", "mun", "mla", "mdu", "mdur",
+            "n", "na", "nu", "nda", "ndan", "ndandı", "ndandır", "ndaki", "ndakine", "ndakinin", "nla", "ndu", "ndur",
+            "muz", "muza", "muzu", "muzda", "muzdan", "muzdandı", "muzdandır", "muzun", "muzla", "muzdu", "muzdur",
+            "nuz", "nuza", "nuzu", "nuzda", "nuzdan", "nuzdandı", "nuzdandır", "nuzun", "nuzla", "nuzdu", "nuzdur",
         ]),
         ("NomBuf_ö_ü", vec![
             "yü", "ye", "nün", "yle",
-            "sü", "süne", "sünü", "sünde", "sünden", "sündeki", "sündekiler", "sündekileri", "süyle", "sünün", "sünce", "sündür", "süydü",
-            "m", "me", "mü", "mde", "mden", "mdeki", "mdekine", "mdekinin", "mün", "mle",
-            "n", "ne", "nü", "nde", "nden", "ndeki", "ndekine", "ndekinin", "nle",
-            "müz", "müze", "müzü", "müzde", "müzden", "müzün", "müzle",
-            "nüz", "nüze", "nüzü", "nüzde", "nüzden", "nüzün", "nüzle",
+            "sü", "süne", "sünü", "sünde", "sünden", "sündendi", "sündendir", "sündeki", "sündekiler", "sündekileri", "süyle", "sünün", "sünce", "sündür", "südür", "süydü", "süydüm", "süydün", "süydük", "süymüş", "süyse",
+            "m", "me", "mü", "mde", "mden", "mdendi", "mdendir", "mdeki", "mdekine", "mdekinin", "mün", "mle", "mdü", "mdür",
+            "n", "ne", "nü", "nde", "nden", "ndendi", "ndendir", "ndeki", "ndekine", "ndekinin", "nle", "ndü", "ndür",
+            "müz", "müze", "müzü", "müzde", "müzden", "müzdendi", "müzdendir", "müzün", "müzle", "müzdü", "müzdür",
+            "nüz", "nüze", "nüzü", "nüzde", "nüzden", "nüzdendi", "nüzdendir", "nüzün", "nüzle", "nüzdü", "nüzdür",
         ]),
-        // 4b. Verbal-Noun (`-ma/-me`, `-ılma/-ilme`, `-abilme/-ebilme`, `-tırılma/-tirilme`, `-laştırılma/-leştirilme`) Buffer Case + Possessive
-        // Deduplicated 100% into `NomBuf_*` by Stage 4.0 (0 extra SfxEntries!), while matching verbal nouns where `NomBuf_*`'s `-sınca` fails!
+        // 4b. Verbal-Noun (`-ma/-me`, `-tırma/-tirme`, `-laştırma/-leştirme`, `-ılma/-ilme`, `-abilme/-ebilme`) Buffer Case + Possessive + Copula
         ("VNounBuf_a_ı", vec![
             "yı", "ya", "nın", "yla",
-            "sı", "sına", "sını", "sında", "sından", "sındaki", "sıyla", "sının", "sındır",
-            "m", "ma", "mı", "mda", "mdan", "mın", "mla",
-            "mız", "mıza", "mızı", "mızda", "mızdan", "mızın", "mızla",
-            "nız", "nıza", "nızı", "nızda", "nızdan", "nızın", "nızla",
+            "sı", "sına", "sını", "sında", "sından", "sındandı", "sındandır", "sındaki", "sıyla", "sının", "sıdır", "sıydı", "sıymış", "sıysa",
+            "m", "ma", "mı", "mda", "mdan", "mdandır", "mın", "mla", "mdı", "mdır",
+            "n", "na", "nı", "nda", "ndan", "ndandır", "nla", "ndı", "ndır",
+            "mız", "mıza", "mızı", "mızda", "mızdan", "mızdandır", "mızın", "mızla", "mızdı", "mızdır",
+            "nız", "nıza", "nızı", "nızda", "nızdan", "nızdandır", "nızın", "nızla", "nızdı", "nızdır",
         ]),
         ("VNounBuf_e_i", vec![
             "yi", "ye", "nin", "yle",
-            "si", "sine", "sini", "sinde", "sinden", "sindeki", "siyle", "sinin", "sindir",
-            "m", "me", "mi", "mde", "mden", "min", "mle",
-            "miz", "mize", "mizi", "mizde", "mizden", "mizin", "mizle",
-            "niz", "nize", "nizi", "nizde", "nizden", "nizin", "nizle",
+            "si", "sine", "sini", "sinde", "sinden", "sindendi", "sindendir", "sindeki", "siyle", "sinin", "sidir", "siydi", "siymiş", "siyse",
+            "m", "me", "mi", "mde", "mden", "mdendir", "min", "mle", "mdi", "mdir",
+            "n", "ne", "ni", "nde", "nden", "ndendir", "nle", "ndi", "ndir",
+            "miz", "mize", "mizi", "mizde", "mizden", "mizdendir", "mizin", "mizle", "mizdi", "mizdir",
+            "niz", "nize", "nizi", "nizde", "nizden", "nizdendir", "nizin", "nizle", "nizdi", "nizdir",
         ]),
-        // 5. P3sg / Plural-Possessive Case tails (after `-ları/-leri` or `-sı/-si`!)
+        ("VNounAfterVow_back", vec![
+            "da", "dan", "daki", "dır", "ydı", "ymış", "ysa", "yken", "dandı", "dandır", "dansa",
+            "lar", "ları", "ların", "lara", "larda", "lardan", "larla", "lardaki",
+            "larına", "larını", "larında", "larından", "larıyla", "larındaki",
+        ]),
+        ("VNounAfterVow_front", vec![
+            "de", "den", "deki", "dir", "ydi", "ymiş", "yse", "yken", "dendi", "dendir", "dense",
+            "ler", "leri", "lerin", "lere", "lerde", "lerden", "lerle", "lerdeki",
+            "lerine", "lerini", "lerinde", "lerinden", "leriyle", "lerindeki",
+        ]),
+        // 4c. Verbal Desiderative-Participle `-(y)ası/-(y)esi` possessive (`yazasım`, `sorasım`, `ağlayasım`, `gidesim`)
+        ("FeelLike_back", vec!["m", "n", "mız", "nız", "ları"]),
+        ("FeelLike_front", vec!["m", "n", "miz", "niz", "leri"]),
+        // 4d. Verbal Negative Imperative / Optative (`anlattırmayın`, `kullandırtmayın`, `şartlandırmayın`, `karıştırmayayım`)
+        ("VerbNegImpOpt_back", vec!["mayın", "mayınız", "mayayım", "mayalım"]),
+        ("VerbNegImpOpt_front", vec!["meyin", "meyiniz", "meyeyim", "meyelim"]),
+        // 5. P3sg / Plural-Possessive Case + Locative-Copula tails (after `-ları/-leri` or `-sı/-si` or `-ı/-i`!)
         ("P3Case_back", vec![
             "na", "nı", "nda", "ndan", "ndaki", "ndakiler", "ndakileri", "nın", "nındır", "ndadır", "ndansa", "yla", "nca",
-            "ndaydı", "ndaydım", "ndaydın", "ndaydık", "ndayız", "ndaymış",
+            "ndaydı", "ndaydım", "ndaydın", "ndaydık", "ndaydınız", "ndaymış", "ndaymışım", "ndaymışsın", "ndaymışız", "ndayken",
+            "ndayım", "ndasın", "ndayız", "ndasınız", "ndasındır",
+            "ndaysa", "ndaysam", "ndaysan", "ndaysak", "ndaysanız",
         ]),
         ("P3Case_front", vec![
             "ne", "ni", "nde", "nden", "ndeki", "ndekiler", "ndekileri", "nin", "nindir", "ndedir", "ndense", "yle", "nce",
-            "ndeydi", "ndeydim", "ndeydin", "ndeydik", "ndeyiz", "ndeymiş",
+            "ndeydi", "ndeydim", "ndeydin", "ndeydik", "ndeydiniz", "ndeymiş", "ndeymişim", "ndeymişsin", "ndeymişiz", "ndeyken",
+            "ndeyim", "ndesin", "ndeyiz", "ndesiniz", "ndesindir",
+            "ndeyse", "ndeysem", "ndeysen", "ndeysek", "ndeyseniz",
         ]),
-        // 6. Verbal Person + Copula after `-yor`
+        // 6. Verbal Person + Copula + Converb after `-yor` (`geçmiyorken`, `sevmiyordur`, `beklemiyorsunuzdur`, `değiştiremiyordum`)
         ("VerbYor_tails", vec![
             "um", "sun", "uz", "sunuz", "lar", "lardı", "larmış", "larsa", "lardır",
-            "du", "dum", "dun", "duk", "dunuz",
-            "muş", "muşum", "muşsun", "muşuz", "muşsunuz", "muşçasına",
-            "sa", "sam", "san", "sak", "sanız",
+            "du", "dum", "dun", "duk", "dunuz", "dular",
+            "muş", "muşum", "muşsun", "muşuz", "muşsunuz", "muşlar", "muşçasına",
+            "sa", "sam", "san", "sak", "sanız", "salar",
+            "dur", "durlar", "umdur", "sundur", "sunuzdur", "ken", "larken",
         ]),
-        // 7. Verbal Past/Conditional (`-dı/-di/-du/-dü`, `-sa/-se`, nominal `-ydı/-ydi`) tails
+        // 7a. Person endings shared by Verbal Past, Conditional, and Nominal `-ydı/-ydi`
         ("VerbPast_a_ı", vec!["m", "n", "k", "nız", "lar"]),
         ("VerbPast_e_i", vec!["m", "n", "k", "niz", "ler"]),
         ("VerbPast_o_u", vec!["m", "n", "k", "nuz", "lar"]),
         ("VerbPast_ö_ü", vec!["m", "n", "k", "nüz", "ler"]),
+        // 7b. Conditional Copula after Verbal Past `-dı/-di/-du/-dü/-tı/-ti/-tu/-tü` (`yapmadıysan`, `anlamadıysan`, `geldiysem`)
+        ("VerbPastCond_back", vec!["ysa", "ysam", "ysan", "ysak", "ysanız", "larsa"]),
+        ("VerbPastCond_front", vec!["yse", "ysem", "ysen", "ysek", "yseniz", "lerse"]),
+        // 7c. Dedicated Verbal Desiderative/Conditional `-sa/-se` Past + Evidential Copula (`anlaşılsaymış`, `gelmeseymiş`, `yapabilseydik`)
+        ("VerbDesr_back", vec![
+            "ydı", "ydım", "ydın", "ydık", "ydınız", "lardı",
+            "ymış", "ymışım", "ymışsın", "ymışız", "ymışsınız", "larmış",
+        ]),
+        ("VerbDesr_front", vec![
+            "ydi", "ydim", "ydin", "ydik", "ydiniz", "lerdi",
+            "ymiş", "ymişim", "ymişsin", "ymişiz", "ymişsiniz", "lermiş",
+        ]),
         // 8. Verbal Evidential (`-mış/-miş/-muş/-müş`) tails
         ("VerbMiş_a_ı", vec![
-            "ım", "sın", "ız", "sınız", "lar", "tır", "lardır", "ımdır", "sındır",
-            "tı", "tım", "tın", "tık", "tınız", "sa", "çasına", "lık",
+            "ım", "sın", "ız", "sınız", "lar", "tır", "lardır", "ımdır", "sındır", "sınızdır",
+            "tı", "tım", "tın", "tık", "tınız", "tılar", "lardı",
+            "sa", "sam", "san", "sak", "sanız", "larsa", "çasına", "lık", "ken", "larken",
         ]),
         ("VerbMiş_e_i", vec![
-            "im", "sin", "iz", "siniz", "ler", "tir", "lerdir", "imdir", "sindir",
-            "ti", "tim", "tin", "tik", "tiniz", "se", "çesine", "lik",
+            "im", "sin", "iz", "siniz", "ler", "tir", "lerdir", "imdir", "sindir", "sinizdir",
+            "ti", "tim", "tin", "tik", "tiniz", "tiler", "lerdi",
+            "se", "sem", "sen", "sek", "seniz", "lerse", "çesine", "lik", "ken", "lerken",
         ]),
         ("VerbMiş_o_u", vec![
-            "um", "sun", "uz", "sunuz", "lar", "tur", "lardır", "umdur", "sundur",
-            "tu", "tum", "tun", "tuk", "tunuz", "sa", "çasına", "luk",
+            "um", "sun", "uz", "sunuz", "lar", "tur", "lardır", "umdur", "sundur", "sunuzdur",
+            "tu", "tum", "tun", "tuk", "tunuz", "tular", "lardı",
+            "sa", "sam", "san", "sak", "sanız", "larsa", "çasına", "luk", "ken", "larken",
         ]),
         ("VerbMiş_ö_ü", vec![
-            "üm", "sün", "üz", "sünüz", "ler", "tür", "lerdir", "ümdür", "sündür",
-            "tü", "tüm", "tün", "tük", "tünüz", "se", "çesine", "lük",
+            "üm", "sün", "üz", "sünüz", "ler", "tür", "lerdir", "ümdür", "sündür", "sünüzdür",
+            "tü", "tüm", "tün", "tük", "tünüz", "tüler", "lerdi",
+            "se", "sem", "sen", "sek", "seniz", "lerse", "çesine", "lük", "ken", "lerken",
         ]),
-        // 9. Verbal Future Consonant (`-acak/-ecek`) & Negative Aorist (`-maz/-mez`) tails
+        // 9. Verbal Future Consonant (`-acak/-ecek`), Softened Future 1st-Person (`-acağ/-eceğ`), & Negative Aorist (`-maz/-mez`) tails
         ("VerbFut_back", vec![
-            "sın", "sınız", "lar", "tır", "lardır", "tı", "tım", "tın", "tık", "tınız", "tılar",
-            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı", "larmış", "mış",
+            "sın", "sınız", "lar", "tır", "lardır", "sındır", "tı", "tım", "tın", "tık", "tınız", "tılar",
+            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı", "larmış",
+            "mış", "mışım", "mışsın", "mışız", "mışsınız", "mışlar", "ken", "larken",
         ]),
         ("VerbFut_front", vec![
-            "sin", "siniz", "ler", "tir", "lerdir", "ti", "tim", "tin", "tik", "tiniz", "tiler",
-            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi", "lermiş", "miş",
+            "sin", "siniz", "ler", "tir", "lerdir", "sindir", "ti", "tim", "tin", "tik", "tiniz", "tiler",
+            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi", "lermiş",
+            "miş", "mişim", "mişsin", "mişiz", "mişsiniz", "mişler", "ken", "lerken",
         ]),
+        ("VerbFut1p_back", vec!["ım", "ız", "ımdır"]),
+        ("VerbFut1p_front", vec!["im", "iz", "imdir"]),
         ("VerbNegAor_back", vec![
             "sın", "sınız", "lar", "dı", "dım", "dın", "dık", "dınız", "dılar",
-            "mış", "mışlar", "larmış", "lardı", "larsa", "sa", "sam", "san", "sak", "sanız",
+            "mış", "mışım", "mışsın", "mışız", "mışsınız", "mışlar", "larmış", "lardı", "larsa",
+            "sa", "sam", "san", "sak", "sanız", "ken", "larken",
         ]),
         ("VerbNegAor_front", vec![
             "sin", "siniz", "ler", "di", "dim", "din", "dik", "diniz", "diler",
-            "miş", "mişler", "lermiş", "lerdi", "lerse", "se", "sem", "sen", "sek", "seniz",
+            "miş", "mişim", "mişsin", "mişiz", "mişsiniz", "mişler", "lermiş", "lerdi", "lerse",
+            "se", "sem", "sen", "sek", "seniz", "ken", "lerken",
         ]),
         // 10. Verbal Aorist (`-ır/-ir/-ur/-ür/-ar/-er/-r`) tails
         ("VerbAor_a_ı", vec![
-            "ım", "sın", "ız", "sınız", "lar", "dı", "dım", "dın", "dık", "dınız",
-            "mış", "mışım", "mışsın", "mışız", "mışsınız", "mışlar",
-            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı",
+            "ım", "sın", "ız", "sınız", "lar", "ımdır", "sındır",
+            "dı", "dım", "dın", "dık", "dınız", "dılar",
+            "mış", "mışım", "mışsın", "mışız", "mışsınız", "mışlar", "larmış",
+            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı", "ken", "larken", "casına",
         ]),
         ("VerbAor_e_i", vec![
-            "im", "sin", "iz", "siniz", "ler", "di", "dim", "din", "dik", "diniz",
-            "miş", "mişim", "mişsin", "mişiz", "mişsiniz", "mişler",
-            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi",
+            "im", "sin", "iz", "siniz", "ler", "imdir", "sindir",
+            "di", "dim", "din", "dik", "diniz", "diler",
+            "miş", "mişim", "mişsin", "mişiz", "mişsiniz", "mişler", "lermiş",
+            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi", "ken", "lerken", "cesine",
         ]),
         ("VerbAor_o_u", vec![
-            "um", "sun", "uz", "sunuz", "lar", "du", "dum", "dun", "duk", "dunuz",
-            "muş", "muşum", "muşsun", "muşuz", "muşsunuz", "muşlar",
-            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı",
+            "um", "sun", "uz", "sunuz", "lar", "umdur", "sundur",
+            "du", "dum", "dun", "duk", "dunuz", "dular",
+            "muş", "muşum", "muşsun", "muşuz", "muşsunuz", "muşlar", "larmış",
+            "sa", "sam", "san", "sak", "sanız", "larsa", "lardı", "ken", "larken", "casına",
         ]),
         ("VerbAor_ö_ü", vec![
-            "üm", "sün", "üz", "sünüz", "ler", "dü", "düm", "dün", "dük", "dünüz",
-            "müş", "müşüm", "müşsün", "müşüz", "müşsünüz", "müşler",
-            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi",
+            "üm", "sün", "üz", "sünüz", "ler", "ümdür", "sündür",
+            "dü", "düm", "dün", "dük", "dünüz", "düler",
+            "müş", "müşüm", "müşsün", "müşüz", "müşsünüz", "müşler", "lermiş",
+            "se", "sem", "sen", "sek", "seniz", "lerse", "lerdi", "ken", "lerken", "cesine",
         ]),
         // 11. Verbal Necessitative (`-malı/-meli`) & Formal Progressive (`-makta/-mekte`) tails
         ("VerbNec_back", vec![
-            "yım", "sın", "yız", "sınız", "lar", "dır", "ydı", "ydım", "ymış",
+            "yım", "sın", "yız", "sınız", "lar", "dır",
+            "ydı", "ydım", "ydın", "ydık", "ydınız", "ymış", "ymışım", "ymışsın", "ymışız",
+            "ysa", "ysam", "ysan", "ysak", "ysanız", "yken",
         ]),
         ("VerbNec_front", vec![
-            "yim", "sin", "yiz", "siniz", "ler", "dir", "ydi", "ydim", "ymiş",
+            "yim", "sin", "yiz", "siniz", "ler", "dir",
+            "ydi", "ydim", "ydin", "ydik", "ydiniz", "ymiş", "ymişim", "ymişsin", "ymişiz",
+            "yse", "ysem", "ysen", "ysek", "yseniz", "yken",
         ]),
         // 12. Denominal & Compound Verb Stem Continuations (`-laş/-leş`, `-lan/-len`, `-laştır/-leştir`, `-landır/-lendir`, `-abil/-ebil`, `-tır/-tir`, `-ıl/-il`)
         ("VerbCommon_back", vec![
             "ma", "mak", "makta", "maktadır", "maksızın", "madan", "malı", "malıyım", "malısın", "malıyız", "malısınız", "malıdır",
             "mama", "mamak", "madı", "madım", "madın", "madık", "madınız", "madılar", "mamış",
-            "mıyor", "mıyorum", "mıyorsun", "mıyoruz", "maz", "mazsa", "mayacak", "mayacağız", "mayan", "mayıp",
-            "masa", "masam", "masan", "masın", "masınlar", "mayalım",
-            "sa", "sam", "san", "sak", "sanız", "salar", "saydı", "saydım", "saydın", "saydık", "sın", "sınlar",
+            "mıyor", "mıyorum", "mıyorsun", "mıyoruz", "mıyordu", "mıyordum", "mıyorduk", "mıyorken", "mıyordur",
+            "maz", "mazsa", "mayacak", "mayacağız", "mayan", "mayıp",
+            "masa", "masam", "masan", "masın", "masınlar", "masaydı", "masaydım", "masaymış", "mayalım",
+            "sa", "sam", "san", "sak", "sanız", "salar", "saydı", "saydım", "saydın", "saydık", "saymış", "saymışım", "saymışsın", "saymışız", "sın", "sınlar",
         ]),
         ("VerbCommon_front", vec![
             "me", "mek", "mekte", "mektedir", "meksizin", "meden", "meli", "meliyim", "melisin", "meliyiz", "melisiniz", "melidir",
             "meme", "memek", "medi", "medim", "medin", "medik", "mediniz", "mediler", "memiş",
-            "miyor", "miyorum", "miyorsun", "miyoruz", "mez", "mezse", "meyecek", "meyeceğiz", "meyen", "meyip",
-            "mese", "mesem", "mesen", "mesin", "mesinler", "meyelim",
-            "se", "sem", "sen", "sek", "seniz", "seler", "seydi", "seydim", "seydin", "seydik", "sin", "sinler",
+            "miyor", "miyorum", "miyorsun", "miyoruz", "miyordu", "miyordum", "miyorduk", "miyorken", "miyordur",
+            "mez", "mezse", "meyecek", "meyeceğiz", "meyen", "meyip",
+            "mese", "mesem", "mesen", "mesin", "mesinler", "meseydi", "meseydim", "meseymiş", "meyelim",
+            "se", "sem", "sen", "sek", "seniz", "seler", "seydi", "seydim", "seydin", "seydik", "seymiş", "seymişim", "seymişsin", "seymişiz", "sin", "sinler",
         ]),
         ("VerbVow_a_ı", vec![
             "ıyor", "ıyorum", "ıyorsun", "ıyoruz", "ıyorsunuz", "ıyorlar", "ıyordu",
@@ -1000,10 +1480,164 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("sağol", "sağ_ol"),
         ("sağolun", "sağ_olun"),
         ("hoşçakal", "hoşça_kal"),
+        ("hoşçakalın", "hoşça_kalın"),
         ("hoşgeldin", "hoş_geldin"),
         ("hoşgeldiniz", "hoş_geldiniz"),
         ("inşallah", "inşallah"),
+        // 1b. Curated Turkish open-compound & clitic run-on split rules (from Zemberek normalization)
+        ("herneyse", "her_neyse"),
+        ("heryer", "her_yer"),
+        ("biryer", "bir_yer"),
+        ("hiçbiryer", "hiçbir_yer"),
+        ("bişey", "bir_şey"),
+        ("hiçbişey", "hiçbir_şey"),
+        ("şuan", "şu_an"),
+        ("şuanda", "şu_anda"),
+        ("buarada", "bu_arada"),
+        ("birsürü", "bir_sürü"),
+        ("herhangibir", "herhangi_bir"),
+        ("hiçbirzaman", "hiçbir_zaman"),
+        ("birşekilde", "bir_şekilde"),
+        ("enazından", "en_azından"),
+        ("haftaiçi", "hafta_içi"),
+        ("haftasonu", "hafta_sonu"),
+        ("teşekkürederim", "teşekkür_ederim"),
+        ("geçmişolsun", "geçmiş_olsun"),
+        ("iyigeceler", "iyi_geceler"),
+        ("iyiakşamlar", "iyi_akşamlar"),
+        ("iyigünler", "iyi_günler"),
+        ("gülegüle", "güle_güle"),
+        ("sağsalim", "sağ_salim"),
+        ("sıksık", "sık_sık"),
+        ("bolbol", "bol_bol"),
+        ("tektek", "tek_tek"),
+        ("üstüste", "üst_üste"),
+        ("artarda", "art_arda"),
+        ("ardısıra", "ardı_sıra"),
+        ("peşisıra", "peşi_sıra"),
+        ("katmadeğer", "katma_değer"),
+        ("elyazması", "el_yazması"),
+        ("elyazmaları", "el_yazmaları"),
+        ("devredışı", "devre_dışı"),
+        ("sıradışı", "sıra_dışı"),
+        ("yurtiçi", "yurt_içi"),
+        ("yurtdışı", "yurt_dışı"),
+        ("şehirlerarası", "şehirler_arası"),
+        ("kurumlararası", "kurumlar_arası"),
+        ("hükümetlerarası", "hükümetler_arası"),
+        ("tüpbebek", "tüp_bebek"),
+        ("açıkhava", "açık_hava"),
+        ("kötüniyet", "kötü_niyet"),
+        ("iyiniyet", "iyi_niyet"),
+        ("önsöz", "ön_söz"),
+        ("bukadar", "bu_kadar"),
+        ("okadar", "o_kadar"),
+        ("şukadar", "şu_kadar"),
+        ("nekadar", "ne_kadar"),
+        ("ozaman", "o_zaman"),
+        ("buzaman", "bu_zaman"),
+        ("nezaman", "ne_zaman"),
+        ("hergece", "her_gece"),
+        ("bugece", "bu_gece"),
+        ("heray", "her_ay"),
+        ("heryıl", "her_yıl"),
+        ("herdefasında", "her_defasında"),
+        ("herseferinde", "her_seferinde"),
+        ("birtürlü", "bir_türlü"),
+        ("birkez", "bir_kez"),
+        ("ilkkez", "ilk_kez"),
+        ("çokkez", "çok_kez"),
+        ("biriki", "bir_iki"),
+        ("birtek", "bir_tek"),
+        ("birtane", "bir_tane"),
+        ("kaçtane", "kaç_tane"),
+        ("birazdaha", "biraz_daha"),
+        ("birdaha", "bir_daha"),
+        ("bidaha", "bir_daha"),
+        ("iyiki", "iyi_ki"),
+        ("tabiki", "tabii_ki"),
+        ("tabiiki", "tabii_ki"),
+        ("demekki", "demek_ki"),
+        ("yazıkki", "yazık_ki"),
+        ("elbetteki", "elbette_ki"),
+        ("diyelimki", "diyelim_ki"),
+        ("tutki", "tut_ki"),
+        ("kaldıki", "kaldı_ki"),
+        ("yeterki", "yeter_ki"),
+        ("hemde", "hem_de"),
+        ("yinede", "yine_de"),
+        ("genede", "gene_de"),
+        ("bencede", "bence_de"),
+        ("sencede", "sence_de"),
+        ("belkide", "belki_de"),
+        ("değilde", "değil_de"),
+        ("olsada", "olsa_da"),
+        ("olmasada", "olmasa_da"),
+        ("hiçde", "hiç_de"),
+        ("hiçte", "hiç_de"),
+        ("pekde", "pek_de"),
+        ("pekte", "pek_de"),
+        ("varmı", "var_mı"),
+        ("yokmu", "yok_mu"),
+        ("olurmu", "olur_mu"),
+        ("olmazmı", "olmaz_mı"),
+        ("değilmi", "değil_mi"),
+        ("güzelmi", "güzel_mi"),
+        ("tamammı", "tamam_mı"),
+        ("kolaymı", "kolay_mı"),
+        ("zormu", "zor_mu"),
+        ("doğrumu", "doğru_mu"),
+        ("yanlışmı", "yanlış_mı"),
+        ("mümkünmü", "mümkün_mü"),
+        ("gerekirmi", "gerekir_mi"),
+        ("olabilirmi", "olabilir_mi"),
+        ("edebilirmi", "edebilir_mi"),
+        ("yapabilirmi", "yapabilir_mi"),
+        ("verebilirmi", "verebilir_mi"),
+        ("alabilirmi", "alabilir_mi"),
+        ("gelirmi", "gelir_mi"),
+        ("gidermi", "gider_mi"),
+        ("olacakmı", "olacak_mı"),
+        ("oluyormu", "oluyor_mu"),
+        ("olmuyormu", "olmuyor_mu"),
+        ("geldimi", "geldi_mi"),
+        ("oldumu", "oldu_mu"),
+        ("olmadımı", "olmadı_mı"),
+        ("gittimi", "gitti_mi"),
+        ("baktınmı", "baktın_mı"),
+        ("gördünmü", "gördün_mü"),
+        ("aldınmı", "aldın_mı"),
+        ("yaptınmı", "yaptın_mı"),
+        ("anladınmı", "anladın_mı"),
+        ("duydunmu", "duydun_mu"),
+        ("onbirinci", "on_birinci"),
+        // 1c. Universal 24 substring multi-char question-clitic splitters (`biliyormusun` -> `biliyor musun`, `alabilirmiyim` -> `alabilir miyim` across ALL Turkish verbs/nouns!)
+        ("mısın", "_mısın"),
+        ("misin", "_misin"),
+        ("musun", "_musun"),
+        ("müsün", "_müsün"),
+        ("mısınız", "_mısınız"),
+        ("misiniz", "_misiniz"),
+        ("musunuz", "_musunuz"),
+        ("müsünüz", "_müsünüz"),
+        ("mıyım", "_mıyım"),
+        ("miyim", "_miyim"),
+        ("muyum", "_muyum"),
+        ("müyüm", "_müyüm"),
+        ("mıyız", "_mıyız"),
+        ("miyiz", "_miyiz"),
+        ("muyuz", "_muyuz"),
+        ("müyüz", "_müyüz"),
+        ("mıydı", "_mıydı"),
+        ("miydi", "_miydi"),
+        ("muydu", "_muydu"),
+        ("müydü", "_müydü"),
+        ("mıdır", "_mıdır"),
+        ("midir", "_midir"),
+        ("mudur", "_mudur"),
+        ("müdür", "_müdür"),
         // 2. High-frequency fossilized Turkish lexical misspellings
+        ("alanen", "alenen"),
         ("yalnış", "yanlış"),
         ("yanlız", "yalnız"),
         ("herkez", "herkes"),
@@ -1041,9 +1675,7 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("meraba", "merhaba"),
         ("deil", "değil"),
         ("diil", "değil"),
-        ("makina", "makine"),
         ("meyva", "meyve"),
-        ("ünvan", "unvan"),
         ("mataryel", "materyal"),
         ("doküman", "doküman"),
         ("döküman", "doküman"),
@@ -1338,7 +1970,7 @@ fn main() {
         "halet", "haled", "haletmek", "başet", "başed", "başetmek", "haket", "haked", "haketmek",
         "sözet", "sözed", "sözetmek", "kabulet", "kabuled", "kabuletmek", "zaptet", "zapted", "zaptetmek",
         "aktrist", "akibet", "ambülans", "döküman", "proğram", "pardesü", "ataç",
-        "klüp", "traş", "klavuz", "kıravat", "makina", "meyva", "ünvan", "mataryel",
+        "klüp", "traş", "klavuz", "kıravat", "meyva", "mataryel",
         "fasülye", "florasan", "gardrop", "gaste", "dinazor", "erezyon", "esortman",
         "halisünasyon", "harfiyat", "hapşuruk", "idda", "iddaa", "ilüzyon", "inkilap",
         "istibarat", "kalörifer", "kanape", "katalok", "katolog", "zerafet", "espiri",
@@ -1346,9 +1978,11 @@ fn main() {
         "aperatif", "aparatif", "arefe", "artiz", "asvalt", "avkat", "bilimum", "bilader",
         "bisküüt", "büsküvi", "canbaz", "cımhuriyet", "çünki", "çünku", "dakka",
         "dekarasyon", "deodarant", "distiribütör", "hastahane", "postahane", "eczaane", "dersane",
-        "profösör", "parelel", "parlemento", "menapoz",
+        "profösör", "parelel", "parlemento", "menapoz", "kurdela", "adele", "alanen",
         "doğalgaz", "hammadde", "ardarda", "peşpeşe", "başbaşa", "yanyana", "içiçe",
         "birarada", "biraraya", "yanısıra", "hoşçakal", "hoşgeldin", "hoşgeldiniz", "sağol", "sağolun",
+        "haftasonu", "haftason", "haftaiçi", "haftaiç", "katmadeğer", "elyazmaları", "elyazma", "onbirinci", "onbir", "şuan", "şuanda",
+        "herneyse", "buarada", "birsürü", "tabiki", "hemde", "yinede", "enazından", "birşekilde", "heryer", "biryer",
         // Strict ASCII degradations found in Zemberek's `Ext` (`non-tdk.dict`) that mask real typos:
         "degişim", "cizik", "geciş", "geciştir", "geciştirmek", "kacak", "ödünc", "yığıt",
         "ıklım", "bız", "hur", "eşkiya", "gayrımenkul", "gayrımüslim", "gayrıresmi", "aşcıbaşı",
@@ -1437,7 +2071,7 @@ fn main() {
 
     // Common English stopwords / ordinary words present in `proper-from-corpus.dict` or movie/brand titles that must NOT be added as Turkish proper nouns
     let english_proper_blocklist: FxHashSet<&'static str> = [
-        "the", "new", "world", "news", "show", "my", "all", "one", "in", "to", "me", "go", "up",
+        "the", "new", "world", "news", "show", "my", "all", "one", "in", "to", "me", "up",
         "air", "red", "white", "west", "down", "next", "watch", "power", "quick", "will", "wall",
         "web", "now", "how", "who", "why", "what", "when", "where", "with", "from", "this", "that",
         "have", "your", "just", "like", "time", "good", "more", "make", "only", "over", "take",
@@ -1449,8 +2083,8 @@ fn main() {
         "video", "music", "movie", "quote", "bi", "ks", "dd", "off",
         "man", "men", "big", "you", "law", "cat", "dog", "boy", "girl", "old", "bad", "hot",
         "top", "sun", "sky", "sea", "war", "art", "car", "day", "way", "out", "get", "set",
-        "put", "run", "see", "say", "end", "use", "try", "ask", "and", "for", "not", "are",
-        "but", "his", "her", "its", "our", "can", "may", "new", "young", "south", "north", "east",
+        "put", "run", "see", "end", "use", "try", "ask", "and", "for", "not", "are",
+        "but", "his", "her", "its", "our", "may", "new", "young", "south", "north", "east",
         "am", "is", "be", "do", "no", "so", "we", "he", "us", "it", "at", "on", "by", "or", "as",
         "if", "of", "amk", "aq", "amq", "oç", "hasiktir", "hassiktir", "siktir", "sikik", "siker",
         "ssik",
@@ -1489,7 +2123,7 @@ fn main() {
                 if fseen <= 1 {
                     if is_ext {
                         zero_freq_ghost_ext_lemmas.insert(lem.to_string());
-                    } else if nb_freq >= 50_000 {
+                    } else if nb_freq >= 50_000 && lem != "havil" {
                         zero_freq_ghost_common_lemmas.insert(lem.to_string());
                     }
                 }
@@ -1497,12 +2131,120 @@ fn main() {
         }
     }
 
-    // Map each stem string -> set of ParadigmKeys (and track synthetic ALL-CAPS `İ*` + ghost + Vulgar stems for NOSUGGEST)
+    // Pre-2005 TDK circumflex lemmas (`tdk-obsolete.dict`) whose circumflexes were dropped in modern TDK
+    // (`sozluk.gov.tr`): keep 100% VALID across all inflections, but mark `NOSUGGEST` so typo suggestions
+    // always prefer modern circumflex-free spellings (`ciddi`, `reklam`, `klasik`, `adlidir`, `siyasi`)!
+    let tdk_obsolete_circumflex_lemmas: FxHashSet<&'static str> = [
+        "Allahüâlem", "Aramîce", "Azerîce", "Babıâli", "Celâlî", "Eflâk",
+        "Flâmanca", "Guatemalâlı", "Hamî", "Mevlevîhane", "Musevî", "Nasranî",
+        "Nusayrî", "Sünnî", "Süryanîce", "abadî", "abanî", "abidevî",
+        "acemkürdî", "adalî", "ahlâtıerbaa", "aklî", "alelâcayip", "alelâde",
+        "alelâdelik", "alenî", "aleykümselâm", "anîde", "aslî", "aşarî",
+        "bayatîaraban", "bayatîbuselik", "bağdadî", "bedevî", "bedihî", "bektaşîkavuğu",
+        "belâ", "belâgat", "berrî", "beyzî", "bismillâh", "bîçare",
+        "celâdet", "celâl", "celâllenmek", "cismanî", "cühelâ", "ekselâns",
+        "evlâ", "evlâdiyelik", "evlâdüıyal", "evlât", "ezanî", "fahrî",
+        "fanilâ", "farazî", "fağfurî", "fedaî", "fellâh", "felâh",
+        "felâket", "felâketzede", "fenafillâh", "ferahî", "fevkalâde", "fevkanî",
+        "fevrî", "filotillâ", "filâman", "filântrop", "filâriz", "filârmoni",
+        "filârmonik", "firarî", "fisebilillâh", "fizikî", "flâma", "flâmangiller",
+        "flâmingo", "flândra", "flânel", "flâvta", "flâş", "flâşör",
+        "fulâr", "fuzulî", "fülûs", "fındıkî", "fıtrî", "galvanoplâsti",
+        "galâksi", "garamî", "garbî", "garpkârî", "gastrulâ", "gayriahlâkî",
+        "gayriciddî", "gayriihtiyarî", "gayriinsanî", "gayriiradî", "gayrikanunî", "gayrinizamî",
+        "gayrisıhhî", "gayritabiî", "gayrişahsî", "gerillâ", "gilâburu", "glâdyatör",
+        "glâse", "glâsyolog", "glâsyoloji", "glâyöl", "gulyabanî", "gulâş",
+        "güllâbi", "güllâç", "gümüşî", "hakikî", "halkavî", "halâs",
+        "halâskâr", "halâvet", "hamasî", "harabatî", "harekî", "harikulâde",
+        "hasbetenlillâh", "hasbî", "hasbıhâl", "havarî", "havaî", "haydarî",
+        "hayvanî", "hazarî", "helezonî", "helâ", "helâk", "helâl",
+        "helâlleşmek", "helâlzade", "hendesî", "hercaî", "hesabî", "heyelân",
+        "heyulâ", "hicrî", "hilâf", "hilâfet", "hilâl", "horasanî",
+        "hulâsa", "hulâsaten", "hususî", "hâdisat", "hâdise", "hâsıla",
+        "hâsılat", "hâsılı", "hâsılıkelâm", "hükmî", "hüseynî", "hüsnütelâkki",
+        "hırpanî", "ibdaî", "iblâğ", "idadî", "idarî", "iflâh",
+        "iflâs", "ihlâl", "ihlâs", "ihtilâf", "ihtilâl", "ihtilâm",
+        "ihtilâs", "ihtilât", "ihtilâç", "ihtiyarî", "ihtiyatî", "ihzarî",
+        "illâ", "illâki", "illâllah", "iltihabî", "iltisakî", "iltizamî",
+        "ilâ", "ilâh", "ilâhe", "ilâhiyat", "ilâhî", "ilâm",
+        "ilân", "ilânen", "ilânıaşk", "ilâve", "ilâveten", "ilâç",
+        "imalât", "imalâthane", "imlâ", "indifaî", "indî", "infilâk",
+        "inhilâl", "inkılâp", "insirafî", "insiyakî", "intanî", "inzibatî",
+        "iptidaî", "iptilâ", "iradî", "irticaî", "iskalârya", "iskarpelâ",
+        "istidlâl", "istihlâk", "istiklâl", "istilâ", "istimlâk", "istisnaî",
+        "itibarî", "itilâ", "itilâf", "itlâf", "izafî", "izmihlâl",
+        "izolâsyon", "izolâtör", "içtimaî", "kalevî", "kalubelâ", "kamuflâj",
+        "kandelâ", "kanunuesasî", "kanunî", "kapelâ", "kapitülâsyon", "karakuşî",
+        "karalâhana", "karamelâ", "kastî", "katî", "kavelâ", "kekâ",
+        "kelâm", "kelâmıkibar", "kemanî", "kiklâ", "kimyevî", "kimyonî",
+        "kitabî", "kloroplâst", "klâkson", "klân", "klâpa", "klâs",
+        "klâsik", "klâsisizm", "klâsman", "klâsör", "klâvsen", "klâvye",
+        "kolâj", "kompilâsyon", "kontrgerillâ", "kontrplâk", "korelâsyon", "kromoplâst",
+        "kurşunî", "kutsî", "kuzgunî", "küheylân", "küllî", "külâh",
+        "kürdî", "kürevî", "kılâde", "kırmızılâhana", "kısmî", "kıyasî",
+        "lafzî", "lahurî", "lahutî", "laubalî", "leylâk", "leylâkî",
+        "leylî", "limonî", "lökoplâst", "maddî", "maderşahî", "mahlâs",
+        "mahrutî", "mahsulât", "makferlân", "malî", "mamulât", "manevî",
+        "manipülâsyon", "manipülâtör", "manivelâ", "mantıkî", "marazî", "marmelât",
+        "maî", "meblâğ", "mecazî", "meccanî", "medenî", "mehdî",
+        "melâs", "merlânos", "meselâ", "meslekî", "mesnevî", "mevhibeiilâhiye",
+        "mevlâ", "mevziî", "meçhulât", "meşrutî", "midevî", "milâdî",
+        "milât", "mimarî", "mizahî", "modelâj", "modülâsyon", "morulâ",
+        "muallâk", "muamelât", "mugalâta", "muhayyerkürdî", "mulâj", "musikâr",
+        "mutallâka", "muğlâk", "mübalâğa", "mücellâ", "müddeiumumî", "mülkî",
+        "müptelâ", "mütalâa", "müştemilât", "mıknatısî", "nazarî", "nebatî",
+        "nebevî", "nefsanî", "neharî", "neoplâzma", "neuzübillâh", "nihaî",
+        "nikelâj", "nisaî", "nispî", "nizamî", "nohudî", "nuranî",
+        "oligoklâz", "ortoklâz", "otoklâv", "otoplâsti", "paralâks", "parlâmentarizm",
+        "parlâmenter", "parlâmento", "parselâsyon", "patlıcanî", "pederşahî", "perukâr",
+        "pilâki", "pilâv", "prostelâ", "protoplâzma", "pürmelâl", "pürtelâş",
+        "rabbanî", "rahmanî", "rebiyülâhır", "reglân", "regülâtör", "reklâm",
+        "riyazî", "rondelâ", "rubaî", "ruhanî", "ruhî", "rustaî",
+        "rölâns", "rölânti", "rölâtif", "rölâtivist", "rölâtivite", "rölâtivizm",
+        "salisilât", "salâ", "salâbet", "salâh", "salâhiyet", "salâhiyettar",
+        "salât", "salâvat", "samanî", "santurî", "sathî", "sebkihindî",
+        "sellemehüsselâm", "selâm", "selâmet", "selâmünaleyküm", "selâset", "selâtin",
+        "semaî", "senevî", "seyelân", "siklâmen", "silâh", "silâhendaz",
+        "silâhhane", "silâhlanmak", "silâhlık", "silâhsızlanmak", "silâhtar", "silâhçı",
+        "silâhşor", "sincabî", "sirkülâsyon", "sitoplâzma", "siyahî", "siyasî",
+        "skolâstik", "spekülâsyon", "spekülâtif", "spekülâtör", "stagflâsyon", "stalâgmit",
+        "stalâktit", "sultanî", "sultanîbuselik", "sultanîhüzzam", "sultanîyegâh", "suzidilâra",
+        "süflî", "sülâle", "sülûk", "sümbülî", "sütlâç", "sıhhî",
+        "sıhrî", "sınaî", "tabelâ", "tadilât", "tafsilât", "tahsilât",
+        "tahvilât", "takdiriilâhî", "talâk", "talâkat", "tamburî", "tarçınî",
+        "tasavvufî", "tebeddülât", "tecrübî", "tedafüî", "tellâk", "tellâl",
+        "telâ", "telâffuz", "telâfi", "telâki", "telâkki", "telâlama",
+        "telâtin", "telâş", "telâşlanmak", "telâşsız", "tenzilât", "terbiyevî",
+        "termoplâst", "teşkilât", "teşkilâtlanmak", "teşriî", "tilâvet", "tonilâto",
+        "tufeylî", "tulânî", "tâbiiyet", "tıbbî", "udî", "ufkî",
+        "uhrevî", "ukalâ", "ulvî", "usturlâp", "uzvî", "vahşî",
+        "vantilâtör", "vatanî", "vaveylâ", "velhâsıl", "velhâsılıkelâm", "velâdet",
+        "velâyet", "velâyetname", "vesselâm", "vicdanî", "viglâ", "villâ",
+        "vilâdî", "vilâyet", "volân", "vükelâ", "yabanî", "yayınispî",
+        "yevmî", "zamkıarabî", "zarurî", "zatıâlileri", "zatıâliniz", "zebanî",
+        "zebellâ", "zeytunî", "zimmî", "ziraî", "zuhurî", "zülâl",
+        "zümrüdî", "zımnî", "ömrübillâh", "örfî", "ülûhiyet", "ümmî",
+        "üryanî", "üstüvanî", "İbranîce", "İslâvca", "ırkî", "ıstırarî",
+        "ıtrî", "şakulî", "şalakî", "şarabî", "şarkî", "şeddadî",
+        "şehevî", "şehlâ", "şehvanî", "şelâle", "şerî", "şeyhülislâm",
+        "şeytanî", "şifahî",
+    ]
+    .into_iter()
+    .collect();
+
+    // Map each stem string -> set of ParadigmKeys (and track synthetic ALL-CAPS `İ*` + ghost + Vulgar + obsolete circumflex stems for NOSUGGEST)
     let mut stem_to_paradigms: BTreeMap<String, Vec<ParadigmKey>> = BTreeMap::new();
     let mut paradigm_stems_count: FxHashMap<ParadigmKey, usize> = FxHashMap::default();
     let mut all_caps_nosuggest: FxHashSet<String> = FxHashSet::default();
     let mut vulgar_stems: FxHashSet<String> = FxHashSet::default();
     let mut clean_stems: FxHashSet<String> = FxHashSet::default();
+    let mut suggestible_stems: FxHashSet<String> = FxHashSet::default();
+    let mut obsolete_circ_stems: FxHashSet<String> = FxHashSet::default();
+
+    let noun_abs_top = morph
+        .graph
+        .bridge
+        .root_abstract_state(zemberek_pack::stem_trie::root_slot::NOUN_S);
 
     for (raw_surf, target) in &raw_transitions {
         let item = morph.graph.item(target.item_id());
@@ -1545,6 +2287,7 @@ fn main() {
                 lemma.as_ref(),
                 "bokböceği" | "piç" | "kahpe" | "kahpelenmek" | "fahişe"
             );
+        let is_obsolete_circ_lemma = tdk_obsolete_circumflex_lemmas.contains(lemma.as_ref());
         // Keep `Ext` words (needed for `ölçeklenebilir` and legal `Mevzuat` terms!), relying on `forbidden_stems` for archaic typo collisions.
         if strict_vowel_drop_lemmas.contains(lemma.as_ref())
             && !rattrs.contains(RootAttribute::LastVowelDrop)
@@ -1652,14 +2395,37 @@ fn main() {
                 apostrophe_mode: 2,
                 ..pkey
             };
+            let noquote_noun_pkey = if rattrs.contains(RootAttribute::NoQuote) {
+                morph
+                    .graph
+                    .bridge
+                    .resolve_entry_state(noun_abs_top, clean_phono)
+                    .map(|nq_ms| ParadigmKey {
+                        mat_entry_state: nq_ms,
+                        root_attrs_masked: (eff_rattrs & !RootAttribute::NoQuote.bit())
+                            & active_attr_mask,
+                        primary_pos: PrimaryPos::Noun as u8,
+                        secondary_pos: SecondaryPos::None as u8,
+                        special_root_id: 0,
+                        root_surface_id: 0,
+                        apostrophe_mode: 0,
+                    })
+            } else {
+                None
+            };
 
             // Emit both circumflex (`Şehitkâmil`, `Kâğıthane`, `Hakkâri`) and modern circumflex-free (`Şehitkamil`, `Kağıthane`, `Hakkari`) proper-noun variants!
-            let mut prop_variants = vec![cap_stem.clone()];
+            let mut prop_variants = vec![(cap_stem.clone(), is_obsolete_circ_lemma && TurkishAlphabet::contains_circumflex(&cap_stem))];
             let plain_cap = TurkishAlphabet::normalize_circumflex(&cap_stem);
             if plain_cap != cap_stem {
-                prop_variants.push(plain_cap);
+                prop_variants.push((plain_cap, false));
             }
-            for pv in prop_variants {
+            for (pv, pv_obsolete_circ) in prop_variants {
+                if pv_obsolete_circ {
+                    obsolete_circ_stems.insert(pv.clone());
+                } else {
+                    suggestible_stems.insert(pv.clone());
+                }
                 let entry = stem_to_paradigms.entry(pv.clone()).or_default();
                 if !entry.contains(&pkey) {
                     entry.push(pkey);
@@ -1669,6 +2435,12 @@ fn main() {
                     entry.push(deriv_pkey);
                     *paradigm_stems_count.entry(deriv_pkey).or_insert(0) += 1;
                 }
+                if let Some(nq_pk) = noquote_noun_pkey {
+                    if !entry.contains(&nq_pk) {
+                        entry.push(nq_pk);
+                        *paradigm_stems_count.entry(nq_pk).or_insert(0) += 1;
+                    }
+                }
                 if pv.starts_with('İ') {
                     let all_caps = TurkishAlphabet::to_upper_tr(&pv);
                     if all_caps != pv {
@@ -1677,6 +2449,12 @@ fn main() {
                         if !entry_uc.contains(&pkey) {
                             entry_uc.push(pkey);
                             *paradigm_stems_count.entry(pkey).or_insert(0) += 1;
+                        }
+                        if let Some(nq_pk) = noquote_noun_pkey {
+                            if !entry_uc.contains(&nq_pk) {
+                                entry_uc.push(nq_pk);
+                                *paradigm_stems_count.entry(nq_pk).or_insert(0) += 1;
+                            }
                         }
                     }
                 }
@@ -1743,12 +2521,13 @@ fn main() {
             apostrophe_mode: 0,
         };
 
-        // Add normal stem surface (unless lemma has mandatory circumflex? No, in Zemberek many circumflex words also appear without circumflex like `hükümet`/`hükûmet`, `imkan`/`imkân`, EXCEPT where circumflex distinguishes meaning like `hala`/`hâlâ`, `kar`/`kâr` — both are valid Turkish words!).
+        // Add normal stem surface (`hükümet`, `imkan`, `ciddi`, `reklam`, `hala`, `kar`).
         {
             if is_vulgar_item {
                 vulgar_stems.insert(raw_surf.clone());
             } else {
                 clean_stems.insert(raw_surf.clone());
+                suggestible_stems.insert(raw_surf.clone());
             }
             let entry = stem_to_paradigms.entry(raw_surf.clone()).or_default();
             if !entry.contains(&pkey) {
@@ -1764,6 +2543,11 @@ fn main() {
                     vulgar_stems.insert(circ_surf.clone());
                 } else {
                     clean_stems.insert(circ_surf.clone());
+                    if is_obsolete_circ_lemma {
+                        obsolete_circ_stems.insert(circ_surf.clone());
+                    } else {
+                        suggestible_stems.insert(circ_surf.clone());
+                    }
                 }
                 let entry = stem_to_paradigms.entry(circ_surf).or_default();
                 if !entry.contains(&pkey) {
@@ -1784,10 +2568,17 @@ fn main() {
             vulgar_nosuggest_count += 1;
         }
     }
+    let mut obsolete_circ_nosuggest_count = 0usize;
+    for os in &obsolete_circ_stems {
+        if !suggestible_stems.contains(os) {
+            all_caps_nosuggest.insert(os.clone());
+            obsolete_circ_nosuggest_count += 1;
+        }
+    }
     println!(
-        "  [Vulgarity Guard] Marked {} vulgar/profane stems (bare + bound) with NOSUGGEST ({} raw vulgar stem surfaces)",
+        "  [Vulgarity & Circumflex Guard] Marked {} vulgar stems and {} pre-2005 obsolete TDK circumflex stems with NOSUGGEST",
         vulgar_nosuggest_count,
-        vulgar_stems.len()
+        obsolete_circ_nosuggest_count
     );
 
     // Add Capitalized Institutional P3sg Proper Heads (`Üniversitesi'nde`, `Belediyesi'nin`, `Cumhuriyeti'nin`, `Bakanlığı'nın`, etc.),
@@ -1820,24 +2611,274 @@ fn main() {
         paradigm_stems_count.len()
     );
 
-    // Collect empirical suffix frequencies per ParadigmKey by analyzing training corpus types!
+    // Collect empirical suffix frequencies per ParadigmKey by analyzing formal + conversational training types!
     let t_emp = Instant::now();
-    let empirical_paradigm_suffixes =
-        mine_empirical_suffixes(&morph, &train_counts, &stem_to_paradigms, &paradigm_stems_count);
+    let mut suffix_mining_counts = train_counts.clone();
+    let conv_counts = scan_conversational_suffix_corpora();
+    let conv_types = conv_counts.len();
+    for (k, v) in conv_counts {
+        let e = suffix_mining_counts.entry(k).or_insert(0);
+        *e = e.saturating_add(v);
+    }
+    let empirical_paradigm_suffixes = mine_empirical_suffixes(
+        &morph,
+        &suffix_mining_counts,
+        &stem_to_paradigms,
+        &paradigm_stems_count,
+    );
+    drop(suffix_mining_counts);
     println!(
-        "      Mined empirical suffixes from training types in {:.2} s",
+        "      Mined empirical suffixes from formal + {} conversational types in {:.2} s",
+        conv_types,
         t_emp.elapsed().as_secs_f64()
     );
+
+    // Step 1B: Register missing live-TDK (`sozluk.gov.tr`) official circumflex stems as suggestible Tier-2 stems
+    // (`ismî`, `cismî`, `zatî`, `ilahî`, `tâbii`, `hâki`, `telkâri`, `halükârda`, `halaskâr`).
+    {
+        let mut added_official_circ = 0usize;
+        for (circ_w, donor_w) in [
+            ("ismî", "ilmî"),
+            ("cismî", "ilmî"),
+            ("zatî", "zati"),
+            ("ilahî", "ilahi"),
+            ("tâbii", "tabii"),
+            ("hâki", "haki"),
+            ("telkâri", "telkari"),
+            ("halükârda", "halükarda"),
+            ("halaskâr", "halaskar"),
+        ] {
+            if let Some(donor_pkeys) = stem_to_paradigms.get(donor_w).cloned() {
+                all_caps_nosuggest.remove(circ_w);
+                clean_stems.insert(circ_w.to_string());
+                suggestible_stems.insert(circ_w.to_string());
+                let dst = stem_to_paradigms.entry(circ_w.to_string()).or_default();
+                for pk in donor_pkeys {
+                    if !dst.contains(&pk) {
+                        dst.push(pk);
+                    }
+                }
+                added_official_circ += 1;
+            }
+        }
+        println!(
+            "      Registered {} missing live-TDK official circumflex stems",
+            added_official_circ
+        );
+    }
+
+    // Step 2: Register traditional / pre-reform Arabic & Persian nispet `-î` adjectives, classical/legal
+    // circumflex loanwords, restored `tdk-obsolete.dict` entries, and multi-morpheme partial circumflex subsets
+    // with `FLAG_NOSUGGEST` ("Accept Traditional, Suggest Modern" at +0 B C++ private heap).
+    {
+        let mut added_trad_circ = 0usize;
+        let mut register_nosuggest_clone = |circ_w: &str, donor_w: &str| {
+            if forbidden_stems.contains(circ_w) {
+                return;
+            }
+            if let Some(donor_pkeys) = stem_to_paradigms.get(donor_w).cloned() {
+                clean_stems.insert(circ_w.to_string());
+                if !suggestible_stems.contains(circ_w) {
+                    all_caps_nosuggest.insert(circ_w.to_string());
+                }
+                let dst = stem_to_paradigms.entry(circ_w.to_string()).or_default();
+                for pk in donor_pkeys {
+                    if !dst.contains(&pk) {
+                        dst.push(pk);
+                    }
+                }
+                added_trad_circ += 1;
+            }
+            // Also clone consonant-softened Voicing bound stem (`takip/takib -> tâkip/tâkib`, `malullük/malullüğ -> malûllük/malûllüğ`)!
+            let mut d_chars: Vec<char> = donor_w.chars().collect();
+            let mut c_chars: Vec<char> = circ_w.chars().collect();
+            if d_chars.len() == c_chars.len() && d_chars.len() >= 3 {
+                let soft_pair = match (*d_chars.last().unwrap(), *c_chars.last().unwrap()) {
+                    ('p', 'p') => Some('b'),
+                    ('ç', 'ç') => Some('c'),
+                    ('t', 't') => Some('d'),
+                    ('k', 'k') => Some('ğ'),
+                    _ => None,
+                };
+                if let Some(sc) = soft_pair {
+                    *d_chars.last_mut().unwrap() = sc;
+                    *c_chars.last_mut().unwrap() = sc;
+                    let donor_soft: String = d_chars.into_iter().collect();
+                    let circ_soft: String = c_chars.into_iter().collect();
+                    if let Some(soft_pkeys) = stem_to_paradigms.get(&donor_soft).cloned() {
+                        let bound_only: Vec<ParadigmKey> = soft_pkeys
+                            .into_iter()
+                            .filter(|pk| {
+                                (morph.graph.bridge.mat_state(pk.mat_entry_state).phono_bits
+                                    & PhoneticAttribute::CannotTerminate.bit())
+                                    != 0
+                            })
+                            .collect();
+                        if !bound_only.is_empty() && !forbidden_stems.contains(&circ_soft) {
+                            clean_stems.insert(circ_soft.clone());
+                            if !suggestible_stems.contains(&circ_soft) {
+                                all_caps_nosuggest.insert(circ_soft.clone());
+                            }
+                            let dst_s = stem_to_paradigms.entry(circ_soft).or_default();
+                            for pk in bound_only {
+                                if !dst_s.contains(&pk) {
+                                    dst_s.push(pk);
+                                }
+                            }
+                            added_trad_circ += 1;
+                        }
+                    }
+                }
+            }
+        };
+
+        // 2a. Missing Arabic/Persian nispet `-î` adjectives (strictly excluding native Turkish `-i` stems)
+        for plain_adj in [
+            "ciddi", "adli", "ailevi", "altuni", "amudi", "ananevi", "ani", "armudi",
+            "arzani", "arızi", "asabi", "asgari", "asri", "ayni", "azami", "bahri",
+            "barudi", "behimi", "beledi", "billuri", "cenubi", "cerrahi", "cevabi", "cevvi",
+            "cezai", "cinai", "coğrafi", "cüzi", "dairevi", "davudi", "demevi", "deruni",
+            "destani", "dünyevi", "ecnebi", "eflatuni", "efsanevi", "erguvani", "felsefi",
+            "fiziki", "ahlaki", "harabi", "harbi", "insani", "iradi", "lisani", "mecburi",
+            "menfi", "menkıbevi", "mucizevi", "münzevi", "padişahi", "rebabi", "reyhani",
+            "samimi", "semavi", "suni", "tahmini", "zaviyevi", "çividi", "şeni",
+            "gayrisafi", "safi", "cari", "baki",
+        ] {
+            if let Some(stem_no_i) = plain_adj.strip_suffix('i') {
+                let circ_adj = format!("{stem_no_i}î");
+                register_nosuggest_clone(&circ_adj, plain_adj);
+            }
+        }
+
+        // 2b. Classical/legal Arabic & Persian loanwords + restored `tdk-obsolete.dict` + multi-circumflex partial subsets
+        for (circ_w, donor_w) in [
+            // Compound/multi-vowel nispet & partial subsets (note: twin-`â` `hâla`/`halâ` intentionally omitted so Chrome suggests `hala, hâlâ`)
+            ("ahlâkî", "ahlaki"),
+            ("ahlâki", "ahlaki"),
+            ("gayriahlakî", "gayriahlaki"),
+            ("gayriahlâki", "gayriahlaki"),
+            ("pekâla", "pekala"),
+            ("ilâhi", "ilahi"),
+            ("miladî", "miladi"),
+            ("milâdi", "miladi"),
+            ("dahilî", "dahili"),
+            ("dâhili", "dahili"),
+            ("billûri", "billuri"),
+            ("alâ", "âlâ"),
+            ("kâfî", "kâfi"),
+            // Restored `tdk-obsolete.dict` entries deleted from `master-dictionary.dict`
+            ("selâm", "selam"),
+            ("selâmet", "selamet"),
+            ("selâset", "selaset"),
+            ("selâmünaleyküm", "selamünaleyküm"),
+            // Corpus-attested classical/legal/Mevzuat circumflex loanwords
+            ("usûl", "usul"),
+            ("ahlâk", "ahlak"),
+            ("lâkin", "lakin"),
+            ("velâkin", "velakin"),
+            ("malûl", "malul"),
+            ("malûllük", "malullük"),
+            ("malûm", "malum"),
+            ("mâlum", "malum"),
+            ("lâyık", "layık"),
+            ("plân", "plan"),
+            ("plânlama", "planlama"),
+            ("plânla", "planla"),
+            ("mânâ", "mana"),
+            ("mâna", "mana"),
+            ("âyet", "ayet"),
+            ("hattâ", "hatta"),
+            ("zâten", "zaten"),
+            ("dâvâ", "dava"),
+            ("dâva", "dava"),
+            ("icrâ", "icra"),
+            ("tâkip", "takip"),
+            ("tâlep", "talep"),
+            ("alâka", "alaka"),
+            ("alâkalı", "alakalı"),
+            ("alâkasız", "alakasız"),
+            ("beyân", "beyan"),
+            ("cezâ", "ceza"),
+            ("yâni", "yani"),
+            ("duâ", "dua"),
+            ("kânun", "kanun"),
+            ("lâzım", "lazım"),
+            ("lâik", "laik"),
+            ("lâiklik", "laiklik"),
+            ("kâtil", "katil"),
+            ("kâdir", "kadir"),
+            ("îman", "iman"),
+            ("îmân", "iman"),
+            ("bâkire", "bakire"),
+            ("ifâde", "ifade"),
+            ("tâyin", "tayin"),
+            ("kâle", "kale"),
+            ("ân", "an"),
+            ("mâl", "mal"),
+            ("âli", "ali"),
+            // Classical/historical ProperNouns & ethnonym/language adjectives (`NOSUGGEST`)
+            ("Kemâl", "Kemal"),
+            ("Kemâlizm", "Kemalizm"),
+            ("Allâh", "Allah"),
+            ("Attilâ", "Attila"),
+            ("Mevlânâ", "Mevlana"),
+            ("Âli", "Ali"),
+            ("Âdil", "Adil"),
+            ("Buhârî", "Buhari"),
+            ("Resûl", "Resul"),
+            ("Resûlullah", "Resulullah"),
+            ("Teâlâ", "Teala"),
+            ("Babıâli", "Babıali"),
+            ("Celâlî", "Celali"),
+            ("Eflâk", "Eflak"),
+            ("Hamî", "Hami"),
+            ("Mevlevîhane", "Mevlevihane"),
+            ("Aramîce", "Aramice"),
+            ("Azerîce", "Azerice"),
+            ("Flâmanca", "Flamanca"),
+            ("Guatemalâlı", "Guatemalalı"),
+            ("Süryanîce", "Süryanice"),
+            ("İbranîce", "İbranice"),
+            ("İslâvca", "İslavca"),
+            ("İslâmî", "İslami"),
+            ("İslamî", "İslami"),
+        ] {
+            register_nosuggest_clone(circ_w, donor_w);
+        }
+
+        // 2c. Bare-only classical particles & fixed glottal-circumflex forms (`NOSUGGEST`, 0 affixes)
+        for bare_circ in [
+            "yâ", "Yâ", "lâ", "Lâ", "fî", "ûd", "Ûd", "Allahüâlem", "Resûlü",
+            "Kur'ân", "Kur'ân'da", "Kur'ân'dan", "Kur'ân'ın", "Kur'ân'a", "Kur'ân'ı",
+        ] {
+            clean_stems.insert(bare_circ.to_string());
+            if !suggestible_stems.contains(bare_circ) {
+                all_caps_nosuggest.insert(bare_circ.to_string());
+            }
+            stem_to_paradigms.entry(bare_circ.to_string()).or_default();
+            added_trad_circ += 1;
+        }
+        // Mark obscure pre-reform `salâm` as NOSUGGEST if present so `selâm` typo tests never surface it
+        if stem_to_paradigms.contains_key("salâm") {
+            suggestible_stems.remove("salâm");
+            all_caps_nosuggest.insert("salâm".to_string());
+        }
+
+        println!(
+            "      Registered {} traditional/nispet/classical circumflex stem surfaces with NOSUGGEST",
+            added_trad_circ
+        );
+    }
 
     // Enumerate & factor suffixes for all paradigms in parallel!
     let t_fac = Instant::now();
     let layer2_defs = build_candidate_layer2_blocks();
     let num_l2 = layer2_defs.len();
     // Flag ID allocation:
-    // 1..=num_l2 : Layer 2 continuation flags (`1..=31`)
-    // 100..      : Paradigm Layer 1 flags
+    // 1..=num_l2 : Layer 2 continuation flags
+    // 180..      : Paradigm Layer 1 flags
     let l2_flag_start: u16 = 1;
-    let p_flag_start: u16 = 100;
+    let p_flag_start: u16 = 180;
 
     let mut sorted_paradigms: Vec<ParadigmKey> = paradigm_stems_count.keys().copied().collect();
     sorted_paradigms.sort();
@@ -1868,24 +2909,24 @@ fn main() {
             };
 
             let ppos = PrimaryPos::from_u8(pkey.primary_pos).unwrap_or(PrimaryPos::Noun);
-            // Lossless 3-morpheme core BFS (eliminating ~47K unattested 4-morpheme synthetic 1-fold tails while our expanded 2-fold L1+L2 system + empirical `c >= 2` suffixes cover 4–6 morpheme chains!)
-            let (max_surf, max_deriv, max_bytes, max_res) = if pkey.apostrophe_mode == 1 || pkey.apostrophe_mode == 3 {
-                (3u8, 2u8, 17usize, 480usize)
+            // Uncapped 2-morpheme core BFS + bounded 3-morpheme BFS, paired with automatic 2-fold L1+L2 FST BFS (5-6 morpheme horizon!)
+            let mut valid_set = if pkey.apostrophe_mode == 1 || pkey.apostrophe_mode == 3 {
+                enumerate_fst_suffixes(&morph, pkey, 3, 2, 18, 520)
             } else if pkey.apostrophe_mode == 2 {
-                (0u8, 0u8, 0usize, 0usize)
-            } else if ppos == PrimaryPos::Verb {
-                (3, 2, 18, 520)
-            } else if matches!(ppos, PrimaryPos::Noun | PrimaryPos::Adjective) {
-                (3, 2, 18, 460)
-            } else {
-                // Pronoun (`şunlardır`, `budur`, `kimdir`), Numeral (`üçte`, `dörtte`, `ikiye`, `milyondan`), PostPositive (`aittir`, `gibidir`, `kadarki`), Question (`musunuz`)
-                (3, 2, 18, 420)
-            };
-
-            let mut valid_set = if max_res > 0 {
-                enumerate_fst_suffixes(&morph, pkey, max_surf, max_deriv, max_bytes, max_res)
-            } else {
                 FxHashSet::default()
+            } else {
+                let mut base = enumerate_fst_suffixes(&morph, pkey, 2, 2, 18, 5_000);
+                let d3_cap = if ppos == PrimaryPos::Verb { 620 } else { 500 };
+                for s in enumerate_fst_suffixes(&morph, pkey, 3, 2, 18, d3_cap) {
+                    base.insert(s);
+                }
+                base.retain(|s| {
+                    !s.contains("gil")
+                        && !s.contains("cene")
+                        && !s.contains("cana")
+                        && !s.contains("mtırak")
+                });
+                base
             };
 
             // Precision guard on Verbs: reject archaic 3sg Optative on `-abil/-ebil` (`*atlatabile`, `*kopyalayabile` — masks `-abilme`/`-abilen` typos!)
@@ -1893,12 +2934,12 @@ fn main() {
                 valid_set.retain(|s| !s.ends_with("abile") && !s.ends_with("ebile"));
             }
 
-            // TDK precision filter on `apostrophe_mode == 1` (word proper nouns): strip `'cağız`, `'cık`, `'lı`, `'lık`, `'sız`, `'ca`!
-            // (`apostrophe_mode == 3` for ALL-CAPS abbreviations & numbers KEEPS `'lı`/`'lık` for `SGK'lı`, `CHP'li`, `TL'lik`, `0'lık`!)
+            // TDK precision filter on `apostrophe_mode == 1` (word proper nouns): strip `'cağız`, `'cık`, `'lı`, `'lık`, `'sız`, `'ca`, and denominal verbs (`'laş`, `'lan`)!
+            // (`apostrophe_mode == 3` for ALL-CAPS abbreviations & numbers KEEPS `'lı`/`'lık`/`'sız`/`'cı`/`'ca` for `SGK'lı`, `CHP'li`, `TL'lik`, `0'lık`, while stripping denominal verbs `*'leşmek` & diminutives!)
             if pkey.apostrophe_mode == 1 {
                 valid_set.retain(|s| !is_disallowed_apostrophe_derivation(s));
             } else if pkey.apostrophe_mode == 3 {
-                valid_set.retain(|s| !s.starts_with("'cağız") && !s.starts_with("'ceğiz") && !s.starts_with("'cık") && !s.starts_with("'cik"));
+                valid_set.retain(|s| !is_disallowed_acronym_apostrophe_derivation(s));
             }
 
             // Merge all corpus-attested suffixes for this paradigm (verified via `fst_accepts_suffix`)!
@@ -1906,6 +2947,9 @@ fn main() {
                 if let Some(emp_list) = empirical_paradigm_suffixes.get(&pkey) {
                     for suf in emp_list {
                         if pkey.apostrophe_mode == 1 && is_disallowed_apostrophe_derivation(suf) {
+                            continue;
+                        }
+                        if pkey.apostrophe_mode == 3 && is_disallowed_acronym_apostrophe_derivation(suf) {
                             continue;
                         }
                         if !valid_set.contains(suf) && fst_accepts_suffix(&morph, pkey, suf) {
@@ -1919,11 +2963,22 @@ fn main() {
                 &[
                     "'ı", "'i", "'u", "'ü", "'yı", "'yi", "'yu", "'yü", "'sı", "'si", "'su", "'sü",
                     "'lar", "'ler", "'ları", "'leri",
+                    "'da", "'de", "'ta", "'te",
+                    "'daki", "'deki", "'taki", "'teki", "'ndaki", "'ndeki",
+                    "'ındaki", "'indeki", "'undaki", "'ündeki", "'sındaki", "'sindeki", "'sundaki", "'sündeki",
+                    "'ım", "'im", "'um", "'üm", "'m",
+                    "'ımız", "'imiz", "'umuz", "'ümüz", "'mız", "'miz", "'muz", "'müz",
+                    "'ınız", "'iniz", "'unuz", "'ünüz", "'nız", "'niz", "'nuz", "'nüz",
                 ]
             } else if pkey.apostrophe_mode == 3 {
                 &[
                     "'ı", "'i", "'u", "'ü", "'yı", "'yi", "'yu", "'yü", "'sı", "'si", "'su", "'sü",
-                    "'lar", "'ler", "'ları", "'leri", "'lı", "'li", "'lu", "'lü",
+                    "'lar", "'ler", "'ları", "'leri",
+                    "'da", "'de", "'ta", "'te",
+                    "'daki", "'deki", "'taki", "'teki", "'ndaki", "'ndeki",
+                    "'ındaki", "'indeki", "'undaki", "'ündeki", "'sındaki", "'sindeki", "'sundaki", "'sündeki",
+                    "'lı", "'li", "'lu", "'lü", "'sız", "'siz", "'suz", "'süz",
+                    "'cı", "'ci", "'cu", "'cü", "'çı", "'çi", "'çu", "'çü",
                     "'lık", "'lik", "'luk", "'lük", "'lığ", "'liğ", "'luğ", "'lüğ",
                 ]
             } else if pkey.apostrophe_mode == 2 {
@@ -2063,10 +3118,17 @@ fn main() {
                     "ttırıl", "ttiril", "tturul", "ttürül", "ttırılma", "ttirilme", "ttırılmalı", "ttirilmeli",
                     "ttırılacak", "ttirilecek", "ttırılacağ", "ttirileceğ", "ttırıldığ", "ttirildiğ",
                     "abilsin", "ebilsin", "yabilsin", "yebilsin", "abilsinler", "ebilsinler", "yabilsinler", "yebilsinler", "ılabilsin", "ilebilsin",
+                    "anlar", "enler", "yanlar", "yenler", "mayanlar", "meyenler", "amayanlar", "emeyenler", "yamayanlar", "yemeyenler",
+                    "ılınanlar", "ilinenler", "ılanlar", "ilenler", "ulanlar", "ülenler", "tırılanlar", "tirilenler", "dırılanlar", "dirilenler",
+                    "mamdaki", "memdeki", "mandaki", "mendeki", "mamızdaki", "memizdeki", "manızdaki", "menizdeki",
+                    "amam", "emem", "yamam", "yemem", "tıramam", "tiremem", "dıramam", "diremem", "turamam", "türemem", "duramam", "düremem",
+                    "abilirlik", "ebilirlik", "abilirliğ", "ebilirliğ", "ılabilirlik", "ilebilirlik", "ılabilirliğ", "ilebilirliğ", "ulabilirliğ", "ülebilirliğ",
+                    "ıcı", "ici", "ucu", "ücü", "yıcı", "yici", "yucu", "yücü", "tırıcı", "tirici", "turucu", "türücü", "dırıcı", "dirici", "durucu", "dürücü",
                 ]
             } else {
                 &[
                     "lar", "ler", "ları", "leri",
+                    "da", "de", "ta", "te",
                     "lıklar", "likler", "luklar", "lükler", "cıklar", "cikler", "cuklar", "cükler",
                     "cılar", "ciler", "cular", "cüler", "çılar", "çiler", "çular", "çüler",
                     "lılar", "liler", "lular", "lüler", "sızlar", "sizler", "suzlar", "süzler",
@@ -2079,16 +3141,26 @@ fn main() {
                     "cılığ", "ciliğ", "culuğ", "cülüğ", "çılığ", "çiliğ", "çuluğ", "çülüğ",
                     "lı", "li", "lu", "lü", "sız", "siz", "suz", "süz",
                     "sızlık", "sizlik", "suzluk", "süzlük", "sızlığ", "sizliğ", "suzluğ", "süzlüğ",
+                    "lılık", "lilik", "luluk", "lülük", "lılığ", "liliğ", "luluğ", "lülüğ",
                     "sal", "sel", "daş", "deş", "taş", "teş",
                     "sı", "si", "su", "sü", "ı", "i", "u", "ü",
                     "daki", "deki", "taki", "teki", "ki", "ndaki", "ndeki", "ındaki", "indeki", "undaki", "ündeki",
-                    "sındaki", "sindeki", "sundaki", "sündeki", "mdaki", "mdeki",
+                    "lardaki", "lerdeki", "larındaki", "lerindeki", "inki", "ınki", "unki", "ünkü",
+                    "sındaki", "sindeki", "sundaki", "sündeki", "mdaki", "mdeki", "ımdaki", "imdeki", "umdaki", "ümdeki",
+                    "ımızdaki", "imizdeki", "umuzdaki", "ümüzdeki", "mızdaki", "mizdeki", "muzdaki", "müzdeki",
+                    "ınızdaki", "inizdeki", "unuzdaki", "ünüzdeki", "nızdaki", "nizdeki", "nuzdaki", "nüzdeki",
+                    "ımınki", "iminki", "umunki", "ümünkü", "mınki", "minki", "munki", "münkü",
+                    "ınınki", "ininki", "ununki", "ününkü", "nınki", "ninki", "nunki", "nünkü",
+                    "ımızınki", "imizinki", "umuzunki", "ümüzünkü", "mızınki", "mizinki", "muzunki", "müzünkü",
+                    "larınki", "lerinki",
                     "ca", "ce", "ça", "çe", "casına", "cesine", "çasına", "çesine",
                     "ydı", "ydi", "ydu", "ydü", "dı", "di", "du", "dü", "tı", "ti", "tu", "tü",
                     "ymış", "ymiş", "ymuş", "ymüş", "mış", "miş", "muş", "müş",
                     "ysa", "yse", "sa", "se", "taysa", "teyse", "daysa", "deyse",
                     "daydı", "deydi", "taydı", "teydi", "daymış", "deymiş", "taymış", "teymiş",
+                    "lardaydı", "lerdeydi", "ınızdaydı", "inizdeydi", "unuzdaydı", "ünüzdeydi", "nızdaydı", "nizdeydi", "nuzdaydı", "nüzdeydi",
                     "sındır", "sindir", "sundur", "sündür", "ımdır", "imdir", "umdur", "ümdür",
+                    "laştırıcı", "leştirici", "landırıcı", "lendirici",
                     "laş", "leş", "laşma", "leşme", "laşıyor", "leşiyor", "laştı", "leşti", "laşmış", "leşmiş", "laşır", "leşir",
                     "laşan", "leşen", "laşmayan", "leşmeyen", "laşmakta", "leşmekte", "laşırsa", "leşirse",
                     "laşacak", "leşecek", "laşacağ", "leşeceğ", "laştığ", "leştiğ",
@@ -2109,13 +3181,22 @@ fn main() {
                 ]
             };
 
+            let static_probes_set: FxHashSet<&str> =
+                productive_l1_probes.iter().copied().filter(|u| !u.is_empty()).collect();
+            let mut l1_candidates: Vec<String> =
+                static_probes_set.iter().map(|&u| u.to_string()).collect();
+            if pkey.apostrophe_mode == 0 {
+                for dyn_u in enumerate_fst_l1_anchors(&morph, pkey) {
+                    l1_candidates.push(dyn_u);
+                }
+            }
+            l1_candidates.sort();
+            l1_candidates.dedup();
+
             let mut sfx_lines = Vec::new();
             let mut covered: FxHashSet<String> = FxHashSet::default();
 
-            for &u in productive_l1_probes {
-                if u.is_empty() {
-                    continue;
-                }
+            for u in &l1_candidates {
                 let mut matched_l2_flags: Vec<u16> = Vec::new();
                 for (l2_idx, (_l2_name, l2_sufs)) in layer2_defs.iter().enumerate() {
                     let all_ok = l2_sufs.iter().all(|v| {
@@ -2133,11 +3214,11 @@ fn main() {
                 }
 
                 let u_standalone_valid =
-                    valid_set.contains(u) || fst_accepts_suffix(&morph, pkey, u);
+                    valid_set.contains(u.as_str()) || fst_accepts_suffix(&morph, pkey, u);
                 if !matched_l2_flags.is_empty() {
                     if u_standalone_valid {
-                        valid_set.insert(u.to_string());
-                        covered.insert(u.to_string());
+                        valid_set.insert(u.clone());
+                        covered.insert(u.clone());
                     } else {
                         matched_l2_flags.push(FLAG_NEEDAFFIX);
                     }
@@ -2147,8 +3228,8 @@ fn main() {
                         .collect::<Vec<_>>()
                         .join(",");
                     sfx_lines.push(format!("0 {u}/{cont_str} ."));
-                } else if u_standalone_valid {
-                    valid_set.insert(u.to_string());
+                } else if u_standalone_valid && static_probes_set.contains(u.as_str()) {
+                    valid_set.insert(u.clone());
                 }
             }
 
@@ -2170,6 +3251,36 @@ fn main() {
         })
         .collect();
 
+    // Build-time Layer-2 attachment audit: warn immediately if any Layer-2 block has 0 attachments (poison-suffix detector!)
+    {
+        let mut l2_hits = vec![0usize; layer2_defs.len()];
+        for rp in &raw_paradigms {
+            for line in &rp.sfx_lines {
+                if let Some(sp) = line.find('/') {
+                    let end = line[sp..].find(' ').map(|o| sp + o).unwrap_or(line.len());
+                    for tok in line[sp + 1..end].split(',') {
+                        if let Ok(fid) = tok.parse::<u16>() {
+                            let idx = (fid.saturating_sub(l2_flag_start)) as usize;
+                            if idx < l2_hits.len() {
+                                l2_hits[idx] += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let zero_l2: Vec<&str> = layer2_defs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (name, _))| if l2_hits[i] == 0 { Some(*name) } else { None })
+            .collect();
+        if !zero_l2.is_empty() {
+            println!("      [WARN] Layer-2 blocks with 0 attachments (check poison suffixes): {:?}", zero_l2);
+        } else {
+            println!("      All {} Layer-2 blocks verified active (>0 attachments, 0 poison suffixes)", layer2_defs.len());
+        }
+    }
+
     // Stage 4.0: Lossless Layer-2 Sub-Block Deduplication (factors shared plural/possessive-case
     // tails across Layer-2 blocks while preserving exact 2-fold `Stem -> L1 -> L2` semantics).
     let mut l2_sets: BTreeMap<u16, std::collections::BTreeSet<String>> = BTreeMap::new();
@@ -2183,7 +3294,7 @@ fn main() {
         init_set.insert(fid);
         l2_repl.insert(fid, init_set);
     }
-    for next_l2_fid in (l2_flag_start + (num_l2 as u16)..p_flag_start).take(40) {
+    for next_l2_fid in (l2_flag_start + (num_l2 as u16)..p_flag_start).take(60) {
         let mut r2l: BTreeMap<String, Vec<u16>> = BTreeMap::new();
         for (&fid, rset) in &l2_sets {
             for r in rset {
@@ -2289,19 +3400,50 @@ fn main() {
         unique_blocks.len()
     );
 
-    // Stage 4B: Multi-Round Greedy Biclique Shared Block Extraction
-    // `write_dic_file` chunks >8 flags into homonym lines (`alen <= 8`), and `BDict::MAX_AFFIXES_PER_WORD = 32`
-    // supports up to 32 homonym chunks (256 flags/stem). Capping each paradigm block at 56 shared flags
-    // eliminates ~50K duplicate SFX rules (slashing C++ SfxEntry heap by >60%) while keeping max homonyms <= 16!
-    let max_shared_for_ublock = vec![56usize; unique_blocks.len()];
+    // Map each ublock -> active stems up front so Stage 4B can enforce the EXACT per-stem BDict homonym limit
+    // (`BDict::MAX_AFFIXES_PER_WORD = 32` chunks x 8 flags = 256 flags/stem; 32 x 6 = 192 for bound NOSUGGEST)
+    // instead of starving single-POS paradigms at an arbitrary 56-flag cap!
+    let mut ublock_stems: Vec<Vec<&String>> = vec![Vec::new(); unique_blocks.len()];
+    let mut ublock_stem_ids: Vec<Vec<usize>> = vec![Vec::new(); unique_blocks.len()];
+    let mut stem_used_flags: Vec<usize> = Vec::new();
+    let mut stem_flag_budget: Vec<usize> = Vec::new();
+    for (stem, pkeys) in &stem_to_paradigms {
+        if stem.len() > 100 || forbidden_stems.contains(stem) {
+            continue;
+        }
+        let mut seen_ub = FxHashSet::default();
+        for pk in pkeys {
+            if let Some(&(Some(u), _)) = pkey_to_ublock.get(pk) {
+                seen_ub.insert(u);
+            }
+        }
+        if seen_ub.is_empty() {
+            continue;
+        }
+        let sid = stem_used_flags.len();
+        // Reserve 1 flag slot per distinct ublock for its final residual block, keeping <= 30 homonyms (<= 32 max)
+        let max_budget = if all_caps_nosuggest.contains(stem) { 180usize } else { 236usize };
+        stem_used_flags.push(seen_ub.len());
+        stem_flag_budget.push(max_budget);
+        for u in seen_ub {
+            ublock_stems[u].push(stem);
+            ublock_stem_ids[u].push(sid);
+        }
+    }
+
+    let can_add_flag = |bidx: usize, used: &[usize], budget: &[usize]| -> bool {
+        ublock_stem_ids[bidx].iter().all(|&sid| used[sid] < budget[sid])
+    };
+
+    // Stage 4B: Multi-Round Greedy Biclique Shared Block Extraction (Per-Stem Homonym-Safe, Uncapped!)
     let mut assigned_shared_flags: Vec<Vec<u16>> = vec![Vec::new(); unique_blocks.len()];
     let mut compiled_paradigms: Vec<CompiledParadigm> = Vec::new();
     let mut next_flag_id = p_flag_start;
 
-    for _round in 0..3000 {
+    for _round in 0..6000 {
         let mut rule_holders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (bidx, bset) in unique_blocks.iter().enumerate() {
-            if assigned_shared_flags[bidx].len() >= max_shared_for_ublock[bidx] || bset.len() < 2 {
+            if !can_add_flag(bidx, &stem_used_flags, &stem_flag_budget) || bset.len() < 2 {
                 continue;
             }
             for r in bset {
@@ -2317,48 +3459,69 @@ fn main() {
         let mut best_cand: Option<(Vec<usize>, Vec<String>, usize)> = None;
         for (h, r) in sig_to_rules {
             let savings = (h.len() - 1) * r.len();
-            if r.len() >= 2 && savings >= 6 && best_cand.as_ref().is_none_or(|b| savings > b.2) {
+            if r.len() >= 2 && savings >= 4 && best_cand.as_ref().is_none_or(|b| savings > b.2) {
                 best_cand = Some((h, r, savings));
             }
         }
 
         // Full pairwise intersection search using inverted `rule_holders` lists for O(1) rarest-rule filtering!
-        if best_cand.as_ref().is_none_or(|b| b.2 < 50) {
+        if best_cand.as_ref().is_none_or(|b| b.2 < 40) {
             let mut active_idxs: Vec<usize> = (0..unique_blocks.len())
-                .filter(|&i| assigned_shared_flags[i].len() < max_shared_for_ublock[i] && unique_blocks[i].len() >= 3)
+                .filter(|&i| can_add_flag(i, &stem_used_flags, &stem_flag_budget) && unique_blocks[i].len() >= 2)
                 .collect();
             active_idxs.sort_by_key(|&i| (std::cmp::Reverse(unique_blocks[i].len()), i));
 
-            for ii in 0..active_idxs.len() {
-                let a = active_idxs[ii];
-                for &b in &active_idxs[(ii + 1)..] {
-                    let inter: Vec<String> = unique_blocks[a]
-                        .intersection(&unique_blocks[b])
-                        .cloned()
-                        .collect();
-                    if inter.len() < 3 {
-                        continue;
-                    }
-                    let Some(rarest) = inter.iter().min_by_key(|r| rule_holders.get(*r).map_or(usize::MAX, Vec::len)) else {
-                        continue;
-                    };
-                    let Some(cand_holders) = rule_holders.get(rarest) else {
-                        continue;
-                    };
-                    let holders: Vec<usize> = cand_holders
-                        .iter()
-                        .copied()
-                        .filter(|&k| {
-                            unique_blocks[k].len() >= inter.len()
-                                && inter.iter().all(|r| unique_blocks[k].contains(r))
-                        })
-                        .collect();
-                    if holders.len() >= 2 {
-                        let savings = (holders.len() - 1) * inter.len();
-                        if savings >= 6 && best_cand.as_ref().is_none_or(|bc| savings > bc.2) {
-                            best_cand = Some((holders, inter, savings));
+            let par_best: Option<(Vec<usize>, Vec<String>, usize)> = (0..active_idxs.len())
+                .into_par_iter()
+                .filter_map(|ii| {
+                    let a = active_idxs[ii];
+                    let mut local_best: Option<(Vec<usize>, Vec<String>, usize)> = None;
+                    for &b in &active_idxs[(ii + 1)..] {
+                        let inter: Vec<String> = unique_blocks[a]
+                            .intersection(&unique_blocks[b])
+                            .cloned()
+                            .collect();
+                        if inter.len() < 2 {
+                            continue;
+                        }
+                        let Some(rarest) = inter
+                            .iter()
+                            .min_by_key(|r| rule_holders.get(*r).map_or(usize::MAX, Vec::len))
+                        else {
+                            continue;
+                        };
+                        let Some(cand_holders) = rule_holders.get(rarest) else {
+                            continue;
+                        };
+                        let holders: Vec<usize> = cand_holders
+                            .iter()
+                            .copied()
+                            .filter(|&k| {
+                                unique_blocks[k].len() >= inter.len()
+                                    && inter.iter().all(|r| unique_blocks[k].contains(r))
+                            })
+                            .collect();
+                        if holders.len() >= 2 {
+                            let savings = (holders.len() - 1) * inter.len();
+                            if savings >= 4
+                                && local_best.as_ref().is_none_or(|bc| savings > bc.2)
+                            {
+                                local_best = Some((holders, inter, savings));
+                            }
                         }
                     }
+                    local_best
+                })
+                .reduce_with(|a, b| {
+                    if b.2 > a.2 || (b.2 == a.2 && b.0 < a.0) {
+                        b
+                    } else {
+                        a
+                    }
+                });
+            if let Some(pb) = par_best {
+                if best_cand.as_ref().is_none_or(|bc| pb.2 > bc.2) {
+                    best_cand = Some(pb);
                 }
             }
         }
@@ -2370,11 +3533,18 @@ fn main() {
         let fid = next_flag_id;
         next_flag_id += 1;
 
+        let mut touched_sids = FxHashSet::default();
         for &bidx in &holders {
             for r in &shared_rules {
                 unique_blocks[bidx].remove(r);
             }
             assigned_shared_flags[bidx].push(fid);
+            for &sid in &ublock_stem_ids[bidx] {
+                touched_sids.insert(sid);
+            }
+        }
+        for sid in touched_sids {
+            stem_used_flags[sid] += 1;
         }
 
         compiled_paradigms.push(CompiledParadigm {
@@ -2383,20 +3553,93 @@ fn main() {
         });
     }
 
-    // Stage 4C: Lossless Low-Fanout Residual Inlining into Zero-Heap `.bdic` Stem Trie
-    // Any non-empty residual block referenced by <= 5 pure-lowercase stems costs 240 B/rule of
-    // private C++ heap in `AffixMgr`, whereas inlining `stem + appnd[/cont]` into `.dic` costs
-    // 0 B of C++ heap (~6 B in shared `.bdic` mmap) with 100% identical spell/suggest semantics.
-    let mut ublock_stems: Vec<Vec<&String>> = vec![Vec::new(); unique_blocks.len()];
+    // Stage 4B.2: Fast O(R) Exact-Signature Tail Cleanup (`savings >= 2`, including 1-rule shared across >= 3 blocks!)
+    // Since `SFX` block headers cost 0 Bytes of C++ heap in `AffixMgr` while each body line costs 240 B,
+    // sharing any exact holder group with `(holders.len() - 1) * rules.len() >= 2` is a pure net heap win!
+    for _tail_round in 0..4000 {
+        let mut rule_holders: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (bidx, bset) in unique_blocks.iter().enumerate() {
+            if !can_add_flag(bidx, &stem_used_flags, &stem_flag_budget) || bset.is_empty() {
+                continue;
+            }
+            for r in bset {
+                rule_holders.entry(r.clone()).or_default().push(bidx);
+            }
+        }
+        let mut sig_to_rules: BTreeMap<Vec<usize>, Vec<String>> = BTreeMap::new();
+        for (rule, holders) in rule_holders {
+            if holders.len() >= 2 {
+                sig_to_rules.entry(holders).or_default().push(rule);
+            }
+        }
+        let mut best_tail: Option<(Vec<usize>, Vec<String>, usize)> = None;
+        for (h, r) in sig_to_rules {
+            let savings = (h.len() - 1) * r.len();
+            if savings >= 2 && best_tail.as_ref().is_none_or(|b| savings > b.2) {
+                best_tail = Some((h, r, savings));
+            }
+        }
+        let Some((holders, mut shared_rules, _sav)) = best_tail else {
+            break;
+        };
+        shared_rules.sort();
+        let fid = next_flag_id;
+        next_flag_id += 1;
+
+        let mut touched_sids = FxHashSet::default();
+        for &bidx in &holders {
+            for r in &shared_rules {
+                unique_blocks[bidx].remove(r);
+            }
+            assigned_shared_flags[bidx].push(fid);
+            for &sid in &ublock_stem_ids[bidx] {
+                touched_sids.insert(sid);
+            }
+        }
+        for sid in touched_sids {
+            stem_used_flags[sid] += 1;
+        }
+        compiled_paradigms.push(CompiledParadigm {
+            flag_id: fid,
+            sfx_lines: shared_rules,
+        });
+    }
+
+    // Emit residual SFX blocks for each remaining unique_block first
+    let mut ublock_final_flags: Vec<Vec<u16>> = Vec::with_capacity(unique_blocks.len());
+    for (bidx, bset) in unique_blocks.into_iter().enumerate() {
+        let mut flags = assigned_shared_flags[bidx].clone();
+        if !bset.is_empty() {
+            let mut rem: Vec<String> = bset.into_iter().collect();
+            rem.sort();
+            let fid = next_flag_id;
+            next_flag_id += 1;
+            compiled_paradigms.push(CompiledParadigm {
+                flag_id: fid,
+                sfx_lines: rem,
+            });
+            flags.push(fid);
+        }
+        flags.sort_unstable();
+        ublock_final_flags.push(flags);
+    }
+
+    // Stage 4C (Post-Biclique Universal Pass):
+    // 1) Eliminate any dead 0-stem L1 blocks (`0` references in `.dic`), and
+    // 2) Inline any L1 block (`compiled_paradigms`, shared OR residual!) referenced by `1..=12`
+    //    non-ALL-CAPS, apostrophe-free stems directly into the zero-heap `.bdic` `mmap` stem trie!
+    let mut fid_to_stems: FxHashMap<u16, Vec<String>> = FxHashMap::default();
     for (stem, pkeys) in &stem_to_paradigms {
         if stem.len() > 100 || forbidden_stems.contains(stem) {
             continue;
         }
-        let mut seen_ub = FxHashSet::default();
+        let mut seen_fid = FxHashSet::default();
         for pk in pkeys {
             if let Some(&(Some(u), _)) = pkey_to_ublock.get(pk) {
-                if seen_ub.insert(u) {
-                    ublock_stems[u].push(stem);
+                for &fid in &ublock_final_flags[u] {
+                    if seen_fid.insert(fid) {
+                        fid_to_stems.entry(fid).or_default().push(stem.clone());
+                    }
                 }
             }
         }
@@ -2405,40 +3648,56 @@ fn main() {
     let mut inlined_dic_entries: BTreeMap<String, InlinedDicEntry> = BTreeMap::new();
     let mut inlined_sfx_rules = 0usize;
     let mut inlined_blocks_cnt = 0usize;
+    let mut removed_fids: FxHashSet<u16> = FxHashSet::default();
+    let mut kept_paradigms: Vec<CompiledParadigm> = Vec::with_capacity(compiled_paradigms.len());
 
-    for bidx in 0..unique_blocks.len() {
-        if unique_blocks[bidx].is_empty() {
+    for cp in compiled_paradigms {
+        let stems = fid_to_stems.get(&cp.flag_id).map_or(&[][..], Vec::as_slice);
+        if stems.is_empty() {
+            // 0-stem orphaned block — drop completely!
+            removed_fids.insert(cp.flag_id);
+            inlined_blocks_cnt += 1;
+            inlined_sfx_rules += cp.sfx_lines.len();
             continue;
         }
-        let stems = &ublock_stems[bidx];
-        if stems.is_empty() || stems.len() > 5 {
-            continue;
-        }
-        let all_clean_lower = stems.iter().all(|s| {
-            !all_caps_nosuggest.contains(*s)
-                && !s.contains('\'')
-                && s.chars().all(|c| !c.is_uppercase())
-        });
-        if !all_clean_lower {
-            continue;
-        }
-        let max_add_len = unique_blocks[bidx]
-            .iter()
-            .filter_map(|r| r.split_whitespace().nth(1))
-            .map(|p1| p1.split('/').next().unwrap_or(p1).len())
-            .max()
-            .unwrap_or(0);
-        if stems.iter().any(|s| s.len() + max_add_len >= 100) {
+        let base_stem_count = if stems.len() <= 12 {
+            stems.len()
+        } else if stems.len() <= 28 {
+            stems
+                .iter()
+                .map(|s| TurkishAlphabet::normalize_circumflex(s))
+                .collect::<FxHashSet<String>>()
+                .len()
+        } else {
+            stems.len()
+        };
+        let can_inline = base_stem_count <= 12
+            && !cp.sfx_lines.iter().any(|r| r.contains('\''))
+            && stems.iter().all(|s| {
+                !s.contains('\'') && s.chars().skip(1).all(|c| !c.is_uppercase())
+            });
+        let max_add_len = if can_inline {
+            cp.sfx_lines
+                .iter()
+                .filter_map(|r| r.split_whitespace().nth(1))
+                .map(|p1| p1.split('/').next().unwrap_or(p1).len())
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        if !can_inline || stems.iter().any(|s| s.len() + max_add_len >= 100) {
+            kept_paradigms.push(cp);
             continue;
         }
 
-        let mut sorted_rem: Vec<String> = unique_blocks[bidx].drain().collect();
-        sorted_rem.sort();
-        inlined_sfx_rules += sorted_rem.len();
+        removed_fids.insert(cp.flag_id);
+        inlined_sfx_rules += cp.sfx_lines.len();
         inlined_blocks_cnt += 1;
 
         for st in stems {
-            for r in &sorted_rem {
+            let st_is_nosug = all_caps_nosuggest.contains(st);
+            for r in &cp.sfx_lines {
                 let Some(p1) = r.split_whitespace().nth(1) else {
                     continue;
                 };
@@ -2446,6 +3705,9 @@ fn main() {
                     let nw = format!("{st}{app}");
                     if forbidden_stems.contains(&nw) {
                         continue;
+                    }
+                    if st_is_nosug && !suggestible_stems.contains(&nw) {
+                        all_caps_nosuggest.insert(nw.clone());
                     }
                     let mut cflags: Vec<u16> = cont
                         .split(',')
@@ -2464,30 +3726,18 @@ fn main() {
                     if forbidden_stems.contains(&nw) {
                         continue;
                     }
+                    if st_is_nosug && !suggestible_stems.contains(&nw) {
+                        all_caps_nosuggest.insert(nw.clone());
+                    }
                     let ent = inlined_dic_entries.entry(nw).or_default();
                     ent.is_valid_bare = true;
                 }
             }
         }
     }
-
-    // Emit residual SFX blocks for each remaining unique_block
-    let mut ublock_final_flags: Vec<Vec<u16>> = Vec::with_capacity(unique_blocks.len());
-    for (bidx, bset) in unique_blocks.into_iter().enumerate() {
-        let mut flags = assigned_shared_flags[bidx].clone();
-        if !bset.is_empty() {
-            let mut rem: Vec<String> = bset.into_iter().collect();
-            rem.sort();
-            let fid = next_flag_id;
-            next_flag_id += 1;
-            compiled_paradigms.push(CompiledParadigm {
-                flag_id: fid,
-                sfx_lines: rem,
-            });
-            flags.push(fid);
-        }
-        flags.sort_unstable();
-        ublock_final_flags.push(flags);
+    let compiled_paradigms = kept_paradigms;
+    for fls in &mut ublock_final_flags {
+        fls.retain(|f| !removed_fids.contains(f));
     }
 
     let l2_sfx_rules: usize = compiled_l2_blocks.iter().map(|(_, v)| v.len()).sum();
@@ -2870,7 +4120,7 @@ fn add_institutional_and_numeric_proper_stems(
         "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",
         "Kur'an", "Kur'an'da", "Kur'an'dan", "Kur'an'ın", "Kur'an'a", "Kur'an'ı",
         "mer'i", "mer'idir", "fer'i", "fer'idir", "nev'i", "nev'inden", "cüz'ü", "cüz'i",
-        "re'sen", "Re'sen", "adlî", "Adlî", "ti'ye",
+        "re'sen", "Re'sen", "ti'ye",
         "omuza", "buruna", "kadarki", "mucibince", "rehni", "rehnin", "rehne",
         "müdafii", "müdafiin", "müdafiine", "müdafiinin", "müdafiinden",
     ] {
@@ -2912,7 +4162,7 @@ fn resolve_proper_slot_pkey(
         "CONS_VOICED_o_u" => "samsun",
         "CONS_VLESS_o_u" => "sinop",
         "CONS_VOICED_ö_ü" => "eylül",
-        "CONS_VLESS_ö_ü" => "münih",
+        "CONS_VLESS_ö_ü" => "türk",
         _ => return None,
     };
     let phono = zemberek_core::compute_morphemic_attributes(exemplar, PhonoMask::EMPTY);
@@ -2971,7 +4221,11 @@ fn add_modern_turkish_lemmas(
             || lemma.ends_with("lik")
             || lemma.ends_with("luk")
             || lemma.ends_with("lük")
-            || (allow_voicing && (lemma.ends_with('k') || lemma.ends_with('p') || lemma.ends_with('ç')));
+            || (allow_voicing
+                && (lemma.ends_with('k')
+                    || lemma.ends_with('p')
+                    || lemma.ends_with('ç')
+                    || lemma.ends_with('t')));
 
         let mut base_rattr = zemberek_core::RootAttrMask::EMPTY;
         if inv_harmony {
@@ -3005,6 +4259,7 @@ fn add_modern_turkish_lemmas(
                     'k' => 'ğ',
                     'p' => 'b',
                     'ç' => 'c',
+                    't' => 'd',
                     c => c,
                 };
             }
@@ -3156,6 +4411,13 @@ fn add_modern_turkish_lemmas(
         ("metamfetamin", false),
         ("alpin", false),
         ("elebaşılık", true),
+        // July 2023 TDK 12th Edition Güncel Türkçe Sözlük updates:
+        ("ünvan", false),
+        ("çibörek", true),
+        ("yakantop", false),
+        ("akçaarmut", true),
+        ("yörük", true),
+        ("sultanefendi", false),
     ];
     for (w, v) in modern_nouns {
         register_noun(
@@ -3274,7 +4536,9 @@ fn add_modern_turkish_lemmas(
             let apos_tot: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
             let _votes: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
             let fcnt: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
-            if apos_tot < 60 || fcnt < 3 {
+            let has_digit = base.chars().any(|c| c.is_ascii_digit()) && base.chars().any(char::is_alphabetic);
+            let min_apos = if has_digit { 25 } else { 45 };
+            if apos_tot < min_apos || fcnt < 3 {
                 continue;
             }
             if slot.starts_with("VOW_") && p3sg_bases.contains(base) {
@@ -3288,16 +4552,22 @@ fn add_modern_turkish_lemmas(
             {
                 continue;
             }
-            if !stem_to_paradigms.contains_key(base) {
+            if !has_digit && !stem_to_paradigms.contains_key(base) {
                 continue;
             }
             let is_acro = base.chars().count() >= 2 && base.chars().all(|c| c.is_uppercase() || c.is_ascii_digit());
-            if let Some(pk) = resolve_proper_slot_pkey(morph, proper_abs, &p3sg_keys, slot, is_acro) {
-                let ent = stem_to_paradigms.entry(base.to_string()).or_default();
-                if !ent.contains(&pk) {
-                    ent.push(pk);
-                    *paradigm_stems_count.entry(pk).or_insert(0) += 1;
-                    added_pr_slots += 1;
+            let mut slots_to_add = vec![slot];
+            if base.ends_with('X') && slot == "CONS_VOICED_e_i" {
+                slots_to_add.push("CONS_VLESS_e_i");
+            }
+            for s in slots_to_add {
+                if let Some(pk) = resolve_proper_slot_pkey(morph, proper_abs, &p3sg_keys, s, is_acro) {
+                    let ent = stem_to_paradigms.entry(base.to_string()).or_default();
+                    if !ent.contains(&pk) {
+                        ent.push(pk);
+                        *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                        added_pr_slots += 1;
+                    }
                 }
             }
         }
@@ -3311,7 +4581,10 @@ fn add_modern_turkish_lemmas(
             let apos_tot: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
             let bare_mid: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
             let fcnt: u32 = cols.next().and_then(|x| x.parse().ok()).unwrap_or(0);
-            if apos_tot < 45 || fcnt < 3 || (bare_mid < 10 && apos_tot < 90) {
+            let has_digit = base.chars().any(|c| c.is_ascii_digit()) && base.chars().any(char::is_alphabetic);
+            let passes_threshold = (apos_tot >= 30 && fcnt >= 3 && (bare_mid >= 8 || apos_tot >= 70 || has_digit))
+                || (bare_mid >= 40 && apos_tot >= 10 && fcnt >= 4);
+            if !passes_threshold {
                 continue;
             }
             if slot.starts_with("VOW_") && p3sg_bases.contains(base) {
@@ -3332,28 +4605,43 @@ fn add_modern_turkish_lemmas(
             {
                 continue;
             }
-            if !is_acro && !base.chars().any(TurkishAlphabet::is_vowel) {
+            if !is_acro && !has_digit && !base.chars().any(TurkishAlphabet::is_vowel) {
                 continue;
             }
-            if let Some(pk) = resolve_proper_slot_pkey(morph, proper_abs, &p3sg_keys, slot, is_acro) {
-                let ent = stem_to_paradigms.entry(base.to_string()).or_default();
-                if !ent.contains(&pk) {
-                    ent.push(pk);
-                    *paradigm_stems_count.entry(pk).or_insert(0) += 1;
-                    added_proper += 1;
-                }
-                if base.starts_with('İ') {
-                    let all_caps = TurkishAlphabet::to_upper_tr(base);
-                    if all_caps != base {
-                        all_caps_nosuggest.insert(all_caps.clone());
-                        let ent_uc = stem_to_paradigms.entry(all_caps).or_default();
-                        if !ent_uc.contains(&pk) {
-                            ent_uc.push(pk);
-                            *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+            let mut slots_to_add = vec![slot];
+            if base.ends_with('X') && slot == "CONS_VOICED_e_i" {
+                slots_to_add.push("CONS_VLESS_e_i");
+            }
+            for s in slots_to_add {
+                if let Some(pk) = resolve_proper_slot_pkey(morph, proper_abs, &p3sg_keys, s, is_acro) {
+                    let ent = stem_to_paradigms.entry(base.to_string()).or_default();
+                    if !ent.contains(&pk) {
+                        ent.push(pk);
+                        *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                        added_proper += 1;
+                    }
+                    if base.starts_with('İ') {
+                        let all_caps = TurkishAlphabet::to_upper_tr(base);
+                        if all_caps != base {
+                            all_caps_nosuggest.insert(all_caps.clone());
+                            let ent_uc = stem_to_paradigms.entry(all_caps).or_default();
+                            if !ent_uc.contains(&pk) {
+                                ent_uc.push(pk);
+                                *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    // Bare lowercase domain / URL segments (`NOSUGGEST`, 0 affixes) so Chrome's `SpellcheckLanguage::IsValidContraction`
+    // accepts dot-separated domain tokens (`Enpara.com`, `Google.com`, `Türkiye.gov.tr`, `odtu.edu.tr`) without suggesting them for typos.
+    for dom in ["com", "gov", "edu", "www", "http", "https", "tr", "io", "ai", "dev", "app"] {
+        if !stem_to_paradigms.contains_key(dom) {
+            stem_to_paradigms.insert(dom.to_string(), Vec::new());
+            all_caps_nosuggest.insert(dom.to_string());
         }
     }
 
@@ -3589,8 +4877,32 @@ fn is_disallowed_apostrophe_derivation(suf: &str) -> bool {
         "ca", "ce", "ça", "çe",
         "daş", "deş", "taş", "teş",
         "sal", "sel", "gil", "msı", "msi",
+        "laş", "leş", "lan", "len",
     ];
     BAD_PREFIXES.iter().any(|p| rest.starts_with(p))
+        || rest.contains("laş")
+        || rest.contains("leş")
+        || rest.contains("lan")
+        || rest.contains("len")
+}
+
+fn is_disallowed_acronym_apostrophe_derivation(suf: &str) -> bool {
+    let Some(rest) = suf.strip_prefix('\'') else {
+        return false;
+    };
+    const BAD_ACRO_PREFIXES: &[&str] = &[
+        "cağız", "ceğiz", "çağız", "çeğiz",
+        "cık", "cik", "cuk", "cük", "çık", "çik", "çuk", "çük",
+        "cığ", "ciğ", "cuğ", "cüğ", "çığ", "çiğ", "çuğ", "çüğ",
+        "daş", "deş", "taş", "teş",
+        "sal", "sel", "gil", "msı", "msi",
+        "laş", "leş", "lan", "len",
+    ];
+    BAD_ACRO_PREFIXES.iter().any(|p| rest.starts_with(p))
+        || rest.contains("laş")
+        || rest.contains("leş")
+        || rest.contains("lan")
+        || rest.contains("len")
 }
 
 fn mine_empirical_suffixes(
@@ -3622,7 +4934,7 @@ fn mine_empirical_suffixes(
                 for (byte_idx, _) in word.char_indices().skip(1) {
                     let pref = &word[..byte_idx];
                     let suf = &word[byte_idx..];
-                    if suf.is_empty() || suf.len() > 24 {
+                    if suf.is_empty() || suf.len() > 34 {
                         continue;
                     }
                     if let Some(pkeys) = stem_to_paradigms.get(pref) {
@@ -3671,11 +4983,11 @@ fn mine_empirical_suffixes(
                     let keep = if !is_billion_scale {
                         stems >= 1
                     } else if p_stems >= 15 {
-                        stems >= 3 || occs >= 60
+                        stems >= 2 || occs >= 25
                     } else if p_stems >= 3 {
-                        stems >= 2 || occs >= 30
+                        stems >= 2 || occs >= 15
                     } else {
-                        occs >= 15
+                        occs >= 8
                     };
                     if keep { Some(s) } else { None }
                 })
@@ -3748,12 +5060,41 @@ fn write_aff_file(
             clean_reps.push((pat.to_string(), rep.to_string()));
         }
     }
+    // Auto-expand back<->front inflected REP pairs for `a<->e` forbidden stems so 3-vowel harmony shifts (`meyvasına -> meyvesine`, `acentasında -> acentesinde`) rank #1!
+    let back_sufs = [
+        "sı", "sına", "sını", "sında", "sından", "sının", "sıyla",
+        "lar", "ları", "ların", "lara", "larda", "lardan",
+        "ya", "yı", "da", "dan", "nın", "yla",
+    ];
+    let front_sufs = [
+        "si", "sine", "sini", "sinde", "sinden", "sinin", "siyle",
+        "ler", "leri", "lerin", "lere", "lerde", "lerden",
+        "ye", "yi", "de", "den", "nin", "yle",
+    ];
+    for (wrong_back, right_front) in [("meyva", "meyve"), ("acenta", "acente"), ("kurdela", "kurdele")] {
+        for (bs, fs) in back_sufs.iter().zip(front_sufs.iter()) {
+            let p = format!("{wrong_back}{bs}");
+            let r = format!("{right_front}{fs}");
+            if seen_rep.insert((p.clone(), r.clone())) {
+                clean_reps.push((p, r));
+            }
+        }
+    }
+    for (wrong_front, right_back) in [("adele", "adale")] {
+        for (fs, bs) in front_sufs.iter().zip(back_sufs.iter()) {
+            let p = format!("{wrong_front}{fs}");
+            let r = format!("{right_back}{bs}");
+            if seen_rep.insert((p.clone(), r.clone())) {
+                clean_reps.push((p, r));
+            }
+        }
+    }
     // Lever 4: Append data-driven train-only `REP` confusion pairs (`8_mined_rep_pairs.tsv`)
     let mined_rep_tsv = resolve_corpus_root().join("lexicon_mining/8_mined_rep_pairs.tsv");
     if mined_rep_tsv.is_file() {
         if let Ok(txt) = fs::read_to_string(&mined_rep_tsv) {
             for line in txt.lines() {
-                if clean_reps.len() >= 580 {
+                if clean_reps.len() >= 1250 {
                     break;
                 }
                 let mut cols = line.split('\t');
@@ -3764,6 +5105,7 @@ fn write_aff_file(
                 let min_sup = if kind == "suffix" { 25 } else { 8 };
                 if sup >= min_sup
                     && pat != rep
+                    && !pat.starts_with("makina")
                     && pat.chars().count() >= 3
                     && seen_rep.insert((pat.to_string(), rep.to_string()))
                 {

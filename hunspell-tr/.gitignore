@@ -5,4 +5,5 @@
 /benchmarks/zemberek_java_eval/sources.txt
 /benchmarks/zemberek_java_eval/zemberek_solved_with_freq.tsv
 /benchmarks/zemberek_java_eval/zemberek_unsolved_with_freq.tsv
+/benchmarks/zemberek_java_eval/all_strict_missed_*.tsv
 /dict/tr-TR.bdic

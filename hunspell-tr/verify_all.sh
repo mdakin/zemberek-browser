@@ -63,6 +63,9 @@ echo "=================================================================="
 "$CR_TOOLS/build/bdict_tool" --bench "$DICT_DIR/tr-TR-5-0.bdic" \
   --valid "$BENCH_DIR/valid_modern_neologisms_and_proper.txt"
 
+"$CR_TOOLS/build/bdict_tool" --bench "$DICT_DIR/tr-TR-5-0.bdic" \
+  --valid "$BENCH_DIR/valid_complex_4plus_suffixes.txt"
+
 TEST_WORDS=(farkındalık farkındalığı sürdürülebilirlik "Türkiye'nin" "Türkiye’nin" "İBB'nin" "2026'da" "100'üncü" İSTANBUL ÖĞRENCİLER resmî hâlâ gerçekleştirmeyen özelleştirilmeden kitab ağz yalnış herkez herşey ogrenci gidicem sokakda)
 "$CR_TOOLS/build/bdict_tool" --query "$DICT_DIR/tr-TR-5-0.bdic" "${TEST_WORDS[@]}" > "$TMP_RT/p_bdict.txt" 2>/dev/null
 "$CR_TOOLS/build/upstream_hunspell_tool" "$DICT_DIR/tr-TR.aff" "$DICT_DIR/tr-TR.dic" "${TEST_WORDS[@]}" > "$TMP_RT/p_up.txt" 2>/dev/null
