@@ -144,13 +144,95 @@ fn shard_idx(s: &str, num_shards: usize) -> usize {
     (h as usize) & (num_shards - 1)
 }
 
+fn is_valid_tr_or_alnum_proper_base(s: &str) -> bool {
+    if is_valid_tr_chars(s) {
+        return s.chars().next().is_some_and(char::is_uppercase);
+    }
+    let clen = s.chars().count();
+    if !(2..=14).contains(&clen) {
+        return false;
+    }
+    let has_upper = s.chars().any(char::is_uppercase);
+    let has_digit = s.chars().any(|c| c.is_ascii_digit());
+    let first_ok = s
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
+    has_upper
+        && has_digit
+        && first_ok
+        && s.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(
+                    c,
+                    'ç' | 'ğ'
+                        | 'ı'
+                        | 'ö'
+                        | 'ş'
+                        | 'ü'
+                        | 'Ç'
+                        | 'Ğ'
+                        | 'İ'
+                        | 'I'
+                        | 'Ö'
+                        | 'Ş'
+                        | 'Ü'
+                )
+        })
+}
+
+fn trailing_digit_tr_phonology(base: &str) -> Option<(char, bool, bool)> {
+    let last = base.chars().last()?;
+    if !last.is_ascii_digit() {
+        return None;
+    }
+    let prev = base.chars().rev().nth(1);
+    match last {
+        '1' => Some(('i', false, false)), // bir
+        '2' => Some(('i', true, false)),  // iki
+        '3' => Some(('ü', false, true)),  // üç
+        '4' => Some(('ö', false, true)),  // dört
+        '5' => Some(('e', false, true)),  // beş
+        '6' => Some(('ı', true, false)),  // altı
+        '7' => Some(('i', true, false)),  // yedi
+        '8' => Some(('i', false, false)), // sekiz
+        '9' => Some(('u', false, false)), // dokuz
+        '0' => match prev {
+            Some('1') => Some(('o', false, false)), // on
+            Some('2') => Some(('i', true, false)),  // yirmi
+            Some('3') => Some(('u', false, false)), // otuz
+            Some('4') => Some(('ı', false, true)),  // kırk
+            Some('5') => Some(('i', true, false)),  // elli
+            Some('6') => Some(('ı', false, true)),  // atmış
+            Some('7') => Some(('i', false, true)),  // yetmiş
+            Some('8') => Some(('e', false, false)), // seksen
+            Some('9') => Some(('a', false, false)), // doksan
+            _ => Some(('u', false, false)),         // sıfır / yüz / bin
+        },
+        _ => None,
+    }
+}
+
 /// Votes for 0..16 phonological slots from an apostrophe suffix (`suf` without leading `'`), weighted by token count `cnt`.
 fn vote_apos_suffix(base: &str, suf: &str, cnt: u32, votes: &mut [u32; 16]) {
-    let last_vow = TurkishAlphabet::to_lower_tr(base)
-        .chars()
-        .rev()
-        .find(|&c| TurkishAlphabet::is_vowel(c));
+    let dig_phono = trailing_digit_tr_phonology(base);
+    let last_vow = dig_phono.map(|x| x.0).or_else(|| {
+        TurkishAlphabet::to_lower_tr(base)
+            .chars()
+            .rev()
+            .find(|&c| TurkishAlphabet::is_vowel(c))
+    });
     let is_round_hint = matches!(last_vow, Some('o' | 'u' | 'ö' | 'ü' | 'û'));
+    let ends_vow = dig_phono.map(|x| x.1).unwrap_or_else(|| {
+        base.chars().last().is_some_and(|c| {
+            TurkishAlphabet::is_vowel(
+                TurkishAlphabet::to_lower_tr(&c.to_string())
+                    .chars()
+                    .next()
+                    .unwrap_or(c),
+            )
+        })
+    });
     let add = |slot: &mut u32, mult: u32| {
         *slot = slot.saturating_add(cnt.saturating_mul(mult));
     };
@@ -250,14 +332,6 @@ fn vote_apos_suffix(base: &str, suf: &str, cnt: u32, votes: &mut [u32; 16]) {
         "tur" => add(&mut votes[9], 3),
         "tür" => add(&mut votes[11], 3),
         "da" | "dan" | "daki" => {
-            let ends_vow = base.chars().last().is_some_and(|c| {
-                TurkishAlphabet::is_vowel(
-                    TurkishAlphabet::to_lower_tr(&c.to_string())
-                        .chars()
-                        .next()
-                        .unwrap_or(c),
-                )
-            });
             if ends_vow {
                 if is_round_hint {
                     add(&mut votes[2], 1);
@@ -271,14 +345,6 @@ fn vote_apos_suffix(base: &str, suf: &str, cnt: u32, votes: &mut [u32; 16]) {
             }
         }
         "de" | "den" | "deki" => {
-            let ends_vow = base.chars().last().is_some_and(|c| {
-                TurkishAlphabet::is_vowel(
-                    TurkishAlphabet::to_lower_tr(&c.to_string())
-                        .chars()
-                        .next()
-                        .unwrap_or(c),
-                )
-            });
             if ends_vow {
                 if is_round_hint {
                     add(&mut votes[3], 1);
@@ -618,8 +684,7 @@ fn main() {
         let base = &tok[..apos_idx];
         let suf = &tok[apos_idx + 1..];
         if suf.is_empty()
-            || !base.chars().next().is_some_and(char::is_uppercase)
-            || !is_valid_tr_chars(base)
+            || !is_valid_tr_or_alnum_proper_base(base)
             || !is_valid_tr_chars(suf)
             || has_foreign_qwx(suf)
         {
@@ -637,7 +702,7 @@ fn main() {
     }
 
     let english_stopwords: FxHashSet<&'static str> = [
-        "the", "new", "world", "news", "show", "my", "all", "one", "in", "to", "me", "go", "up",
+        "the", "new", "world", "news", "show", "my", "all", "one", "in", "to", "me", "up",
         "air", "red", "white", "west", "down", "next", "watch", "power", "quick", "will", "wall",
         "web", "now", "how", "who", "why", "what", "when", "where", "with", "from", "this", "that",
         "have", "your", "just", "like", "time", "good", "more", "make", "only", "over", "take",
@@ -677,8 +742,11 @@ fn main() {
                 } else if v_vless >= v_voiced * 2 {
                     resolved_votes[pair_base] = 0;
                 } else {
-                    let last_ch = low.chars().last().unwrap_or('n');
-                    if matches!(last_ch, 'f' | 's' | 't' | 'k' | 'ç' | 'ş' | 'h' | 'p') {
+                    let is_vless = trailing_digit_tr_phonology(base).map(|x| x.2).unwrap_or_else(|| {
+                        let last_ch = low.chars().last().unwrap_or('n');
+                        matches!(last_ch, 'f' | 's' | 't' | 'k' | 'ç' | 'ş' | 'h' | 'p')
+                    });
+                    if is_vless {
                         resolved_votes[pair_base] = 0;
                     } else {
                         resolved_votes[pair_base + 1] = 0;
@@ -703,27 +771,32 @@ fn main() {
             .collect::<Vec<_>>()
             .join(",");
         let fcnt = sv.file_mask.count_ones();
+        let has_digit = base.chars().any(|c| c.is_ascii_digit());
         let is_acro = base.chars().count() >= 2 && base.chars().all(|c| c.is_uppercase() || c.is_ascii_digit());
         let bare_mid = word_stats.get(base.as_str()).map_or(0, |x| x.mid_cap);
 
         for (sidx, &v) in resolved_votes.iter().enumerate() {
-            if v < 24 || (v as f64) / (vote_sum as f64) < 0.20 {
+            if (v as f64) / (vote_sum as f64) < 0.20 {
                 continue;
             }
             if existing_proper_or_abbr.contains(base) {
-                if sv.apos_total >= 25 && fcnt >= 2 {
+                if v >= 24 && sv.apos_total >= 25 && fcnt >= 2 {
                     pr_fixes_rows.push((sv.apos_total, base.clone(), SLOT_NAMES[sidx], v, fcnt, ex_str.clone()));
                 }
-            } else if sv.apos_total >= 20 && fcnt >= 2 && (bare_mid >= 5 || sv.apos_total >= 45) {
-                new_prop_rows.push((
-                    sv.apos_total,
-                    base.clone(),
-                    is_acro,
-                    SLOT_NAMES[sidx],
-                    bare_mid,
-                    fcnt,
-                    ex_str.clone(),
-                ));
+            } else {
+                let standard_ok = v >= 20 && sv.apos_total >= 20 && fcnt >= 2 && (bare_mid >= 5 || sv.apos_total >= 40 || has_digit);
+                let high_mid_cap_ok = bare_mid >= 40 && v >= 8 && sv.apos_total >= 10 && fcnt >= 4;
+                if standard_ok || high_mid_cap_ok {
+                    new_prop_rows.push((
+                        sv.apos_total,
+                        base.clone(),
+                        is_acro,
+                        SLOT_NAMES[sidx],
+                        bare_mid,
+                        fcnt,
+                        ex_str.clone(),
+                    ));
+                }
             }
         }
     }
@@ -779,11 +852,13 @@ fn main() {
     let mut accepted_oov_set: FxHashSet<String> = FxHashSet::default();
     let explicit_block_oov: FxHashSet<&'static str> = [
         "metod", "standard", "yalnış", "yanlız", "herkez", "orjinal", "şarz", "süpriz",
-        "tesbit", "tastik", "makina", "meyva", "ünvan", "proğram", "döküman", "hastahane",
+        "tesbit", "tastik", "meyva", "proğram", "döküman", "hastahane",
         "dersane", "egzos", "egzost", "şöför", "stajer", "karekter", "komser", "parelel",
         "parlemento", "laboratuar", "konservatuar", "repertuar", "iddaa", "idda", "herşey",
         "birşey", "pekçok", "hergün", "hertürlü", "doğalgaz", "hammadde", "onbir", "oniki",
         "onüç", "ondört", "onbeş", "onaltı", "onyedi", "onsekiz", "ondokuz", "yirmibeş",
+        "haftasonu", "haftaiçi", "katmadeğer", "elyazmaları", "onbirinci", "şuan", "şuanda",
+        "herneyse", "buarada", "birsürü", "tabiki", "hemde", "yinede", "enazından", "birşekilde",
     ]
     .into_iter()
     .collect();
@@ -1119,8 +1194,13 @@ fn main() {
                 {
                     continue;
                 }
-                // Skip if `raw_w` is a valid standard word in Zemberek or frequent in formal prose!
-                if word_stats.get(raw_w).map_or(0, |x| x.total) >= 25 {
+                if raw_w.starts_with("makina") {
+                    continue;
+                }
+                let (best_norm, best_cnt) = rev.target(0);
+                let is_split_target = best_norm.contains(' ');
+                // Skip if `raw_w` is frequent in formal prose UNLESS it is a genuine 2-word split typo!
+                if !is_split_target && word_stats.get(raw_w).map_or(0, |x| x.total) >= 25 {
                     continue;
                 }
                 let ana = morph.analyze_word(raw_w, None, &mut scratch);
@@ -1128,11 +1208,10 @@ fn main() {
                     let rat = a.item.root_attrs(&morph.graph);
                     !rat.contains(RootAttribute::Ext) && !rat.contains(RootAttribute::Informal)
                 });
-                if valid_non_ext {
+                if valid_non_ext && !matches!(raw_w, "şuan" | "şuanda") {
                     continue;
                 }
 
-                let (best_norm, best_cnt) = rev.target(0);
                 if best_cnt < 5
                     || (best_cnt as f32) / (rev.total_count.max(1) as f32) < 0.75
                     || best_norm == raw_w
@@ -1144,8 +1223,6 @@ fn main() {
                     .split('_')
                     .all(|part| is_valid_tr_chars(part) && !has_foreign_qwx(part))
                 {
-                    // Skip pure 1-diacritic differences already handled by `MAP` (`c/ç, s/ş, g/ğ, i/ı, o/ö, u/ü`)
-                    // so we reserve the `REP` budget for multi-edit, phonetic, vowel-harmony, and split-word confusions!
                     let same_len = raw_w.chars().count() == rep_target.chars().count() && !rep_target.contains('_');
                     if same_len {
                         let diffs: Vec<(char, char)> = raw_w
@@ -1190,7 +1267,7 @@ fn main() {
             if seen_rep.insert((pat.clone(), rep.clone())) {
                 writeln!(w, "{pat}\t{rep}\t{sup}\t{kind}").unwrap();
                 kept += 1;
-                if kept >= 450 {
+                if kept >= 800 {
                     break;
                 }
             }

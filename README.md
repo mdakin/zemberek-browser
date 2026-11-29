@@ -7,7 +7,7 @@ Turkish spellchecking, diacritic restoration (*deasciifier*), and contextual tex
 | Directory | Component | Highlights |
 | :--- | :--- | :--- |
 | **[`extension-mv3/`](extension-mv3/)** | **Zemberek Türkçe Asistan** (Chrome MV3, `v0.2.11`) | 100% offline writing assistant for Chrome, Edge, and Brave |
-| **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`2.57 MB`) |
+| **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`, `v2.0.0`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`3.36 MB`) |
 | **[`crates/`](crates/)** | **Rust + WebAssembly Engine** (`#![no_std]`) | Zero-dependency Turkish NLP engine (`339 KiB` gzipped `.wasm`) |
 
 ---
@@ -22,10 +22,10 @@ An offline Turkish writing assistant that runs entirely inside the browser with 
 - **Personal Dictionary:** Syncs custom Turkish words and recognizes them with inflected suffixes and apostrophes.
 
 ### 2. Chromium & Hunspell Turkish Dictionary — [`hunspell-tr/`](hunspell-tr/)
-A modern Turkish spellcheck dictionary compiled from Zemberek's lexicon, morphotactics, and corpus frequency analysis:
-- **Compact & Fast:** `2.57 MB` compiled `.bdic` (**73% smaller** and **32% lower RAM** than Chromium's 2008 `9.64 MB` `tr-TR-4-0.bdic`, `1.9x` faster startup).
-- **Modern Coverage:** **99.88% recall** on modern formal Turkish (`farkındalık`, `sürdürülebilirlik`, `çevrimiçi`, apostrophized proper nouns) while catching joined clitic errors (`hemde` → `hem de`, `kitablar` → `kitaplar`).
-- **Broad Compatibility:** Produces both Chromium `tr-TR-5-0.bdic` and standard `tr-TR.aff` + `tr-TR.dic` files for Hunspell, LibreOffice, and Firefox.
+A modern Turkish spellcheck dictionary compiled from Zemberek's lexicon, 5–6 morpheme morphotactic FST, and corpus frequency analysis:
+- **Compact & Fast:** `3.36 MB` compiled `.bdic` (**65% smaller** and **31% lower RAM** than Chromium's 2008 `9.64 MB` `tr-TR-4-0.bdic`, **2.4× faster** startup at `47 ms`).
+- **Modern & Complex Agglutinative Coverage:** **99.92% recall** on modern formal Turkish and **95.98% recall** on `>=4`-suffix complex Turkish words (`farkındalık`, `sürdürülebilirlik`, `ünvan`, `ciddî`, `değiştiremiyordum`, `gerçekleştirmenizde`, apostrophized proper nouns) while catching joined clitic errors (`hemde` → `hem de`, `herneyse` → `her neyse`, `kitablar` → `kitaplar`).
+- **Broad Compatibility:** Produces both Chromium `tr-TR-5-0.bdic` and standard `tr-TR.aff` + `tr-TR.dic` files for Hunspell, LibreOffice, macOS `AppleSpell`, and Firefox.
 
 ### 3. Rust + WebAssembly Engine — [`crates/`](crates/)
 Nine `#![no_std]` Rust crates sharing zero-copy `.zmbk` binary model packs across all open browser tabs:

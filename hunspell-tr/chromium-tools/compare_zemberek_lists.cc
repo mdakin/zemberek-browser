@@ -303,10 +303,15 @@ int main(int argc, char** argv) {
     if (e.new_ok == e.old_ok) new_old_agree_tok += e.total_freq;
   }
 
+  auto FileSizeMB = [](const std::string& p) -> double {
+    struct stat st{};
+    return (::stat(p.c_str(), &st) == 0) ? (static_cast<double>(st.st_size) / 1e6) : 0.0;
+  };
   std::ostringstream rep;
   rep << std::fixed << std::setprecision(2);
   rep << "\n========================================================================================\n";
-  rep << "  ZEMBEREK JAVA 0.20.1 vs. NEW tr-TR-5-0.bdic (2.57 MB) vs. LEGACY tr-TR-4-0.bdic (9.64 MB)\n";
+  rep << "  ZEMBEREK JAVA 0.20.1 vs. NEW tr-TR-5-0.bdic (" << FileSizeMB(new_bdic)
+      << " MB) vs. LEGACY tr-TR-4-0.bdic (" << FileSizeMB(old_bdic) << " MB)\n";
   rep << "========================================================================================\n";
   rep << "Grand Total Evaluated: " << all.size() << " unique word types | " << grand_tot_tok
       << " running tokens (Formal: " << (all_solved.frm_tok + all_unsolved.frm_tok)
@@ -374,6 +379,8 @@ int main(int argc, char** argv) {
     sf << rep.str();
   }
 
+  DumpTopDisagreements(out_dir + "/all_strict_missed_by_new.tsv", all,
+      [](const Entry& e) { return e.cat == CAT_STRICT && !e.new_ok; }, SIZE_MAX);
   DumpTopDisagreements(out_dir + "/disagree_strict_missed_by_new.tsv", all,
       [](const Entry& e) { return e.cat == CAT_STRICT && !e.new_ok; });
   DumpTopDisagreements(out_dir + "/disagree_strict_missed_by_legacy.tsv", all,

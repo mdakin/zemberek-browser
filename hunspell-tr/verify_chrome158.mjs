@@ -33,6 +33,19 @@ const VALID_MODERN_WORDS = [
   "Türkiye'yi",
   "İBB'nin",
   "2026'da",
+  'değiştiremiyordum',
+  'gerçekleştirmenizde',
+  'kucaklaşmaysa',
+  'öğrencilerimizdendi',
+  'makinasına',
+  "PS4'ün",
+  "Enpara'dan",
+  'Enpara.com',
+  'ciddî',
+  'ciddîdir',
+  'adlîdir',
+  'usûl',
+  'ünvan',
 ];
 
 const MISSPELLED_WORDS = [
@@ -42,6 +55,7 @@ const MISSPELLED_WORDS = [
   'gidicem',
   'sokakda',
   'ogrenci',
+  'herneyse',
 ];
 
 function parsePngRgba(pngBuf) {
