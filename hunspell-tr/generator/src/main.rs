@@ -1988,7 +1988,7 @@ fn main() {
         "doğalgaz", "hammadde", "ardarda", "peşpeşe", "peşpeşel", "peşpeşele", "başbaşa", "yanyana", "içiçe",
         "birara", "birarada", "biraraya", "yanısıra", "hoşçakal", "hoşgeldin", "hoşgeldiniz", "sağol", "sağolun",
         "haftasonu", "haftason", "haftaiçi", "haftaiç", "katmadeğer", "elyazması", "elyazmaları", "elyazma",
-        "herzaman", "üstüste", "sıradışı", "yurtiçi", "yurtdışı", "iyiniyet", "önsöz",
+        "herzaman", "üstüste", "sıradışı", "yurtiçi", "yurtiç", "yurtdışı", "yurtdış", "iyiniyet", "önsöz",
         "onbirinci", "onbir", "onbirin", "onbiraylık", "onbiraylığ", "şuan", "şuanda",
         "herneyse", "buarada", "birsürü", "tabiki", "hemde", "yinede", "enazından", "birşekilde", "heryer", "biryer",
         // Strict ASCII degradations found in Zemberek's `Ext` (`non-tdk.dict`) that mask real typos:
@@ -2694,6 +2694,7 @@ fn main() {
             ("telkâri", "telkari"),
             ("halükârda", "halükarda"),
             ("halaskâr", "halaskar"),
+            ("hâletiruhiye", "haletiruhiye"),
         ] {
             if let Some(donor_pkeys) = stem_to_paradigms.get(donor_w).cloned() {
                 all_caps_nosuggest.remove(circ_w);
@@ -4614,6 +4615,17 @@ fn add_modern_turkish_lemmas(
                         ent.push(pk);
                         *paradigm_stems_count.entry(pk).or_insert(0) += 1;
                         added_pr_slots += 1;
+                    }
+                    if base.starts_with('İ') {
+                        let all_caps = TurkishAlphabet::to_upper_tr(base);
+                        if all_caps != base {
+                            all_caps_nosuggest.insert(all_caps.clone());
+                            let ent_uc = stem_to_paradigms.entry(all_caps).or_default();
+                            if !ent_uc.contains(&pk) {
+                                ent_uc.push(pk);
+                                *paradigm_stems_count.entry(pk).or_insert(0) += 1;
+                            }
+                        }
                     }
                 }
             }
