@@ -1,11 +1,14 @@
 Name: Modern Turkish Hunspell Dictionary (zemberek-hunspell-tr)
-Version: 2.0.0 (Chromium BDict 5-0)
+Version: 2.0.1 (Chromium BDict 5-0)
 Language: Turkish (tr-TR)
-Upstream Generator: Zemberek-NLP (https://github.com/ahmetaa/zemberek-nlp)
+Upstream Release: https://github.com/mdakin/zemberek-browser/releases/tag/hunspell-tr-v2.0.1
+Upstream Generator: https://github.com/mdakin/zemberek-browser/tree/main/hunspell-tr
+Upstream Lexicon: Zemberek-NLP (https://github.com/ahmetaa/zemberek-nlp)
+Copyright: Copyright 2018 Ahmet A. Akın, Mehmet D. Akın
 License: Apache License 2.0 (see COPYING.Apache / LICENSE)
 
 Summary
-=======
+-------
 Generated from Zemberek-NLP's 2026-audited 68,439-entry RootLexicon,
 materialized Turkish morphological FST (5-6 morpheme horizon), and 1.61B-word
 leak-free formal corpus mining using exact morphophonemic paradigm clustering,

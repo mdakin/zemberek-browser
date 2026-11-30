@@ -1,6 +1,6 @@
 # Chromium Turkish Hunspell (`tr-TR-5-0.bdic`) — Memory, RSS & Corpus Scaling Report
 
-**Status:** Applied & Verified in Production `tr-TR-5-0.bdic` (`v2.0.0` — `3,357,563 B` / `3.36 MB` / `3.20 MiB`, 5–6 Morpheme FST Horizon + `32,820` `SfxEntry`s + `+7.96 MiB` `dAnon` Private Heap + `11.91 MiB` Total RSS)  
+**Status:** Applied & Verified in Production `tr-TR-5-0.bdic` (`v2.0.1` — `3,358,671 B` / `3.36 MB` / `3.20 MiB`, 5–6 Morpheme FST Horizon + `32,820` `SfxEntry`s + `+7.96 MiB` `dAnon` Private Heap + `11.91 MiB` Total RSS)  
 **Companion Document:** [`IMPLEMENTATION_PLAN.md`](https://github.com/mdakin/zemberek-browser/blob/main/hunspell-tr/IMPLEMENTATION_PLAN.md)
 
 ---
@@ -9,9 +9,9 @@
 
 During development of our modern Zemberek-based Chromium dictionary (`tr-TR-5-0.bdic`), an early 2-fold capped prototype (`2.85 MB`) shrunk `.bdic` disk size by `70.5%` relative to Chrome's 2008 `tr-TR-4-0.bdic` (`9.64 MB`), but showed a **`+21.44 MiB` `Hunspell` initialization heap RSS delta** (`90,088` `SfxEntry` objects).
 
-Profiling Chromium's exact `HUNSPELL_CHROME_CLIENT` C++ binary (`bdict_reader.cc`, `hashmgr.cxx`, `affixmgr.cxx`) with `/proc/self/smaps_rollup` and glibc `mallinfo2()` uncovered an asymmetric memory architecture between zero-heap `mmap` stems and `240 B/rule` heap `SFX` entries. Across two optimization waves—first on the 3-morpheme build (`2.85 MB -> 2.27 MB -> 2.57 MB`) and then after expanding to a **5–6 morpheme FST horizon (`3.13 MB -> 3.36 MB v2.0.0`)**—we **cut `SfxEntry` count by `63.6%` (`90,088 -> 32,820`) while raising recall and suggestion accuracy to all-time highs**:
+Profiling Chromium's exact `HUNSPELL_CHROME_CLIENT` C++ binary (`bdict_reader.cc`, `hashmgr.cxx`, `affixmgr.cxx`) with `/proc/self/smaps_rollup` and glibc `mallinfo2()` uncovered an asymmetric memory architecture between zero-heap `mmap` stems and `240 B/rule` heap `SFX` entries. Across two optimization waves—first on the 3-morpheme build (`2.85 MB -> 2.27 MB -> 2.57 MB`) and then after expanding to a **5–6 morpheme FST horizon (`3.13 MB -> 3.36 MB v2.0.1`)**—we **cut `SfxEntry` count by `63.6%` (`90,088 -> 32,820`) while raising recall and suggestion accuracy to all-time highs**:
 
-- **`.bdic` File Size:** `9,644,083 B` (`9.64 MB` Legacy) -> **`3,357,563 B` (`3.36 MB` / `3.20 MiB` Final `v2.0.0`)** — **`-65.2%` smaller** than Legacy `tr-TR-4-0.bdic`.
+- **`.bdic` File Size:** `9,644,083 B` (`9.64 MB` Legacy) -> **`3,358,671 B` (`3.36 MB` / `3.20 MiB` Final `v2.0.1`)** — **`-65.2%` smaller** than Legacy `tr-TR-4-0.bdic`.
 - **`SfxEntry` Heap Objects (`240 B/rule`):** `90,088` (initial prototype) -> `35,725` (depth-3 `2.57 MB`) -> `41,219` (depth 5–6 baseline) -> **`32,820` (`521.1×` compression of `17,103,577` paradigm–suffix pairs)** — **`2,905` fewer `SfxEntry` objects than even the 3-morpheme `2.57 MB` build!**
 - **Per-Renderer Anonymous Heap (`Private_Dirty` / `dAnon`):** `+20.90 MiB` -> `+8.51 MiB` (depth-3) -> **`+7.96 MiB` (`mallinfo2.uordblks = +7.96 MiB`, `+0.00 MiB` post-traffic)** — **`-61.9%` reduction** in Chrome `Memory.Renderer.PrivateMemoryFootprint` (`PMF`).
 - **Total Single-Process RSS (`mmap` + Heap, Cold -> Ready):** `17.23 MiB` (Legacy post-arena / `22.5 MiB` historical) -> **`11.91 MiB`** — **`-30.9%` lower total RAM than Legacy `tr-TR-4-0.bdic`**.
@@ -46,9 +46,9 @@ In Chromium (`components/spellcheck/renderer/hunspell_engine.cc`), the browser p
 
 ## 3. Exact `/proc/self/smaps_rollup` & `mallinfo2()` Progression Across All Milestones
 
-| Memory / Dictionary Component | Legacy 2008 `tr-TR-4-0.bdic` (`9.64 MB`) | Initial Prototype (`2.85 MB`) | Depth-3 `1.61B` Scaled (`2.57 MB`) | Depth 5–6 Pre-Pass (`3.13 MB`) | **Final v2.0.0 (`3.36 MB`)** |
+| Memory / Dictionary Component | Legacy 2008 `tr-TR-4-0.bdic` (`9.64 MB`) | Initial Prototype (`2.85 MB`) | Depth-3 `1.61B` Scaled (`2.57 MB`) | Depth 5–6 Pre-Pass (`3.13 MB`) | **Final v2.0.1 (`3.36 MB`)** |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **Compiled `.bdic` File Size** | `9,644,083 B` (`9.20 MiB`) | `2,846,530 B` (`2.71 MiB`) | `2,569,930 B` (`2.45 MiB`) | `3,131,842 B` (`2.99 MiB`) | **`3,357,563 B` (`3.20 MiB`)** |
+| **Compiled `.bdic` File Size** | `9,644,083 B` (`9.20 MiB`) | `2,846,530 B` (`2.71 MiB`) | `2,569,930 B` (`2.45 MiB`) | `3,131,842 B` (`2.99 MiB`) | **`3,358,671 B` (`3.20 MiB`)** |
 | **Faulted `.bdic` `mmap` (`Shared_Clean`)** | `+9.51 MiB` | `+2.95 MiB` | `+2.77 MiB` | `+3.37 MiB` | **`+3.56 MiB`** |
 | **`.dic` Stem Prefix Trie Entries** | `244,473` stems (`2.39 MB`) | `78,568` stems (`0.85 MB`) | `105,590` stems (`1.59 MB`) | `106,304` stems (`1.63 MB`) | **`143,807` stems (`2.33 MB`)** |
 | **`SFX` Header Lines (`0 B` Heap)** | `20,000` headers | `762` headers | `1,332` headers | `1,394` headers | **`1,491` headers (`106` L2 + `1,385` L1)** |
@@ -87,4 +87,4 @@ When we expanded the Turkish FST BFS horizon from `3` morphemes (`1.65M` pairs) 
 | **Scaled `1.61B` (`2.57 MB`, Depth 3)** | `2.57 MB` | `35,725` | `+8.51 MiB` | `11.64 MiB` | `60.9 ms` | `93.84%` types / `99.88%` Formal | `79.27%` | `71.00%` / `93.60%` |
 | **Depth 5–6 Baseline (`3.13 MB`)** | `3.13 MB` | `41,219` | `~+9.80 MiB` | `13.17 MiB` | `66.8 ms` | `97.80%` types / `99.91%` Formal | `95.54%` | `71.33%` / `94.93%` |
 | **After Memory Passes 1–4 (`3.33 MB`)** | `3.33 MB` | **`32,820`** | **`+7.96 MiB`** | `11.88 MiB` | `45.0 ms` | `97.87%` types / `99.91%` Formal | **`95.98%`** | `71.47%` / `95.13%` |
-| **Final v2.0.0 w/ Circumflex & 2023 TDK (`3.36 MB`)** | **`3.36 MB`** | **`32,820`** | **`+7.96 MiB`** | **`11.91 MiB`** | **`47.0 ms`** | **`97.89%` (`1,358,450`) / `99.92%` Formal** | **`95.98%` (`95,976`)** | **`71.40%` / `95.07%`** |
+| **Final v2.0.1 w/ Circumflex & 2023 TDK (`3.36 MB`)** | **`3.36 MB`** | **`32,820`** | **`+7.96 MiB`** | **`11.91 MiB`** | **`47.0 ms`** | **`97.89%` (`1,358,450`) / `99.92%` Formal** | **`95.98%` (`95,976`)** | **`71.40%` / `95.07%`** |

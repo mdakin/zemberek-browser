@@ -7,7 +7,7 @@ Turkish spellchecking, diacritic restoration (*deasciifier*), and contextual tex
 | Directory | Component | Highlights |
 | :--- | :--- | :--- |
 | **[`extension-mv3/`](extension-mv3/)** | **Zemberek Türkçe Asistan** (Chrome MV3, `v0.2.11`) | 100% offline writing assistant for Chrome, Edge, and Brave |
-| **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`, `v2.0.0`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`3.36 MB`) |
+| **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`, `v2.0.1`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`3.36 MB`) |
 | **[`crates/`](crates/)** | **Rust + WebAssembly Engine** (`#![no_std]`) | Zero-dependency Turkish NLP engine (`339 KiB` gzipped `.wasm`) |
 
 ---
