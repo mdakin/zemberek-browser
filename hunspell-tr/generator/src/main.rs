@@ -1465,12 +1465,12 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("herzaman", "her_zaman"),
         ("birarada", "bir_arada"),
         ("biraraya", "bir_araya"),
+        ("birara", "bir_ara"),
         ("yanısıra", "yanı_sıra"),
         ("ardarda", "art_arda"),
         ("peşpeşe", "peş_peşe"),
         ("başbaşa", "baş_başa"),
         ("yanyana", "yan_yana"),
-        ("içiče", "iç_içe"),
         ("içiçe", "iç_içe"),
         ("yüzüstü", "yüzüstü"),
         ("farket", "fark_et"),
@@ -1483,6 +1483,9 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("hoşçakalın", "hoşça_kalın"),
         ("hoşgeldin", "hoş_geldin"),
         ("hoşgeldiniz", "hoş_geldiniz"),
+        ("hoşgel", "hoş_gel"),
+        ("elyazma", "el_yazma"),
+        ("onbir", "on_bir"),
         ("inşallah", "inşallah"),
         // 1b. Curated Turkish open-compound & clitic run-on split rules (from Zemberek normalization)
         ("herneyse", "her_neyse"),
@@ -1694,7 +1697,6 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("kravat", "kravat"),
         ("kıravat", "kravat"),
         ("grup", "grup"),
-        ("gurup", "grup"),
         ("fiat", "fiyat"),
         ("seyehat", "seyahat"),
         ("hastahane", "hastane"),
@@ -1756,7 +1758,6 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("deodarant", "deodorant"),
         ("detay", "detay"),
         ("dinazor", "dinozor"),
-        ("direk", "direkt"),
         ("distribütör", "distribütör"),
         ("distiribütör", "distribütör"),
         ("doğalgaz", "doğal_gaz"),
@@ -1770,7 +1771,6 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("florasan", "floresan"),
         ("gardrop", "gardırop"),
         ("gaste", "gazete"),
-        ("gayriresmi", "gayriresmî"),
         ("gökdelen", "gökdelen"),
         ("gözlem", "gözlem"),
         ("güllaç", "güllaç"),
@@ -1781,6 +1781,7 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("hapşuruk", "hapşırık"),
         ("hristiyan", "Hristiyan"),
         ("hıristiyan", "Hristiyan"),
+        ("Hıristiyan", "Hristiyan"),
         ("hoşaf", "hoşaf"),
         ("idda", "iddia"),
         ("iddaa", "iddia"),
@@ -1802,7 +1803,7 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         ("kamuflaj", "kamuflaj"),
         ("kanepe", "kanepe"),
         ("kanape", "kanepe"),
-        ("kapora", "kaparo"),
+        ("kaparo", "kapora"),
         ("karakol", "karakol"),
         ("karoser", "karoser"),
         ("katalog", "katalog"),
@@ -1845,7 +1846,10 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
         // 4. Common Capitalized Deasciification shortcuts
         ("turkce", "Türkçe"),
         ("turkiye", "Türkiye"),
+        ("Turkiye", "Türkiye"),
+        ("TÜRKIYE", "TÜRKİYE"),
         ("istanbul", "İstanbul"),
+        ("ISTANBUL", "İSTANBUL"),
         ("izmir", "İzmir"),
         ("ankara", "Ankara"),
         // 5. Turkish morphophonemic softening / assimilation / vowel-drop subword repairs
@@ -1967,10 +1971,12 @@ fn main() {
         // Non-TDK run-ons & misspellings present in Zemberek's `non-tdk.dict` & REP table:
         "farket", "farked", "farketmek", "farketmez", "terket", "terked", "terketmek",
         "arzet", "arzed", "arzetmek", "sarfet", "sarfed", "sarfetmek", "altet", "alted", "altetmek",
-        "halet", "haled", "haletmek", "başet", "başed", "başetmek", "haket", "haked", "haketmek",
+        "haled", "başet", "başed", "başetmek", "haket", "haked", "haketmek",
         "sözet", "sözed", "sözetmek", "kabulet", "kabuled", "kabuletmek", "zaptet", "zapted", "zaptetmek",
+        "boşver", "boşvermek", "hoşgel", "hoşgelmek", "hoşçakalmak", "sağolmak",
         "aktrist", "akibet", "ambülans", "döküman", "proğram", "pardesü", "ataç",
         "klüp", "traş", "klavuz", "kıravat", "meyva", "mataryel",
+        "maydonoz", "sarmısak", "sarmısağ", "karnıbahar", "kaparo",
         "fasülye", "florasan", "gardrop", "gaste", "dinazor", "erezyon", "esortman",
         "halisünasyon", "harfiyat", "hapşuruk", "idda", "iddaa", "ilüzyon", "inkilap",
         "istibarat", "kalörifer", "kanape", "katalok", "katolog", "zerafet", "espiri",
@@ -1979,19 +1985,21 @@ fn main() {
         "bisküüt", "büsküvi", "canbaz", "cımhuriyet", "çünki", "çünku", "dakka",
         "dekarasyon", "deodarant", "distiribütör", "hastahane", "postahane", "eczaane", "dersane",
         "profösör", "parelel", "parlemento", "menapoz", "kurdela", "adele", "alanen",
-        "doğalgaz", "hammadde", "ardarda", "peşpeşe", "başbaşa", "yanyana", "içiçe",
-        "birarada", "biraraya", "yanısıra", "hoşçakal", "hoşgeldin", "hoşgeldiniz", "sağol", "sağolun",
-        "haftasonu", "haftason", "haftaiçi", "haftaiç", "katmadeğer", "elyazmaları", "elyazma", "onbirinci", "onbir", "şuan", "şuanda",
+        "doğalgaz", "hammadde", "ardarda", "peşpeşe", "peşpeşel", "peşpeşele", "başbaşa", "yanyana", "içiçe",
+        "birara", "birarada", "biraraya", "yanısıra", "hoşçakal", "hoşgeldin", "hoşgeldiniz", "sağol", "sağolun",
+        "haftasonu", "haftason", "haftaiçi", "haftaiç", "katmadeğer", "elyazması", "elyazmaları", "elyazma",
+        "herzaman", "üstüste", "sıradışı", "yurtiçi", "yurtdışı", "iyiniyet", "önsöz",
+        "onbirinci", "onbir", "onbirin", "onbiraylık", "onbiraylığ", "şuan", "şuanda",
         "herneyse", "buarada", "birsürü", "tabiki", "hemde", "yinede", "enazından", "birşekilde", "heryer", "biryer",
         // Strict ASCII degradations found in Zemberek's `Ext` (`non-tdk.dict`) that mask real typos:
         "degişim", "cizik", "geciş", "geciştir", "geciştirmek", "kacak", "ödünc", "yığıt",
         "ıklım", "bız", "hur", "eşkiya", "gayrımenkul", "gayrımüslim", "gayrıresmi", "aşcıbaşı",
         "civa", "istakoz", "ıskonto", "regülator", "simulasyon", "transistor", "armatur",
         "küsürat", "konteynır", "tereya", "mode",
-        // Archaic/dialectal collision stems that mask high-frequency modern typos:
-        "buru", "basari", "basar", "urun", "geçek", "şarka", "degiş", "gidicem", "gelicem", "yapıcam",
+        // Spoken/dialectal contractions & typo-collision stems that mask high-frequency modern typos:
+        "basari", "degiş", "gidicem", "gelicem", "yapıcam",
         "alıcam", "bakıcam", "vericem", "geliyom", "gidiyom", "yapıyom", "biliyom",
-        "dren", "ari", "cel", "baç",
+        "cel",
     ]
     .into_iter()
     .map(String::from)
@@ -2302,6 +2310,12 @@ fn main() {
             let upper = TurkishAlphabet::to_upper_tr(&lemma);
             if upper.chars().count() < 2
                 || english_proper_blocklist.contains(TurkishAlphabet::to_lower_tr(&upper).as_str())
+                || matches!(
+                    upper.as_str(),
+                    "ISTANBUL" | "TÜRKIYE" | "IZMIR" | "İZMIR" | "ISLAM" | "IĞDIR" | "IŞID"
+                        | "İŞID" | "AIHM" | "BIST" | "GSYIH" | "IMKB" | "IKSV" | "ITSO"
+                        | "IDEF" | "IKDP" | "IHA"
+                )
             {
                 continue;
             }
@@ -2350,9 +2364,17 @@ fn main() {
             let low_proper = TurkishAlphabet::to_lower_tr(&cap_stem);
             if matches!(
                 cap_stem.as_str(),
-                "Istanbul" | "Islam" | "Islamic" | "Izmir" | "Ilk" | "Iki" | "Valla" | "Sağol"
-                    | "Yaa" | "Yav" | "Eee" | "Ooo" | "Nerde" | "Nerden"
-            ) || forbidden_stems.contains(&low_proper)
+                "Istanbul" | "Islam" | "Islamic" | "Izmir" | "Iğdir" | "İzmır" | "TÜrkiye"
+                    | "Türkİye" | "Türkıye" | "Turkiye" | "Beşıktaş" | "Dışışleri" | "Benım" | "Kadiköy"
+                    | "Yenikapi" | "Hrıstiyan" | "Hırıstiyan" | "Hiristiyan" | "Cebıt" | "Emıtt"
+                    | "Insıder" | "Internatıonal" | "Lınkedın" | "Mcıntyre" | "Reıdın" | "Shıeld"
+                    | "Unıversıade" | "Tıkrit" | "Tıkriti" | "İşid" | "Işid" | "Ilk" | "Iki"
+                    | "Valla" | "Sağol" | "Yaa" | "Yav" | "Eee" | "Ooo" | "Nerde" | "Nerden"
+            ) || cap_stem.starts_with("Hıristiyan")
+                || cap_stem.starts_with("Hrıstiyan")
+                || cap_stem.starts_with("Hırıstiyan")
+                || cap_stem.starts_with("Hiristiyan")
+                || forbidden_stems.contains(&low_proper)
                 || english_proper_blocklist.contains(low_proper.as_str())
             {
                 continue;
@@ -2470,22 +2492,43 @@ fn main() {
         let ms_meta_common = morph.graph.bridge.mat_state(mat_state);
         let is_bound_stem = (ms_meta_common.phono_bits & PhoneticAttribute::CannotTerminate.bit()) != 0;
         if (matches!(raw_surf.as_str(), "standard" | "metod") && !is_bound_stem)
+            || raw_surf == "birgün"
+            || raw_surf.starts_with("hristiyan")
+            || raw_surf.starts_with("hıristiyan")
+            || lemma.starts_with("hristiyan")
+            || lemma.starts_with("hıristiyan")
             || forbidden_stems.contains(raw_surf)
             || forbidden_stems.contains(lemma.as_ref())
             || zero_freq_ghost_ext_lemmas.contains(lemma.as_ref())
             || (rattrs.contains(RootAttribute::Ext)
                 && lemma.ends_with("etmek")
+                && lemma.as_ref() != "haletmek"
                 && !allowed_ext_etmek_verbs.contains(lemma.as_ref()))
         {
             continue;
         }
-        // Lever 3: Archaic 0-in-1.61B-words lemmas within 1 edit of a >=50k modern word:
-        // keep ONLY the bare dictionary citation form marked `NOSUGGEST` so its unattested
-        // inflections/derivations (`*uluşacaktı`, `*fakları`, `*koçuşuyor`, `*yalpılar`) never mask real typos!
-        if zero_freq_ghost_common_lemmas.contains(lemma.as_ref()) {
+        // Historical verb `haletmek` ("tahttan indirmek"): accept bare citation form with `NOSUGGEST`
+        // while keeping inflections like `*haletmedi` rejected so they suggest `halletmedi`!
+        if lemma.as_ref() == "haletmek" {
+            all_caps_nosuggest.insert("haletmek".to_string());
+            stem_to_paradigms.entry("haletmek".to_string()).or_default();
+            continue;
+        }
+        // Lever 3: Archaic/rare collision lemmas (`geçek` vs `gerçek`, `buru` vs `burun`, `baç` vs `baş`/`ballı`, plus 0-in-1.61B-words lemmas):
+        // keep bare citation form (and core noun cases for `baç`) marked `NOSUGGEST` so intentional uses pass `spell()`
+        // while unattested derivations (`*geçekleştirmeyen`, `*baçlısı`) never mask real typos!
+        if matches!(lemma.as_ref(), "geçek" | "buru" | "baç")
+            || zero_freq_ghost_common_lemmas.contains(lemma.as_ref())
+        {
             if !is_bound_stem && raw_surf == lemma.as_ref() {
                 all_caps_nosuggest.insert(raw_surf.clone());
                 stem_to_paradigms.entry(raw_surf.clone()).or_default();
+                if raw_surf == "baç" {
+                    for bf in ["bacı", "baca", "baçta", "baçtan", "bacın", "baçlar"] {
+                        all_caps_nosuggest.insert(bf.to_string());
+                        stem_to_paradigms.entry(bf.to_string()).or_default();
+                    }
+                }
             }
             continue;
         }
@@ -2503,9 +2546,10 @@ fn main() {
             }
             continue;
         }
-        // Precision guard on 3-letter `Ext` stems: skip unattested obscure 3-letter stems (`dren`, `ari`, `cel`)
+        // Precision guard on 3-letter `Ext` stems: skip unattested obscure 3-letter stems (`cel`), keeping genuine TDK `ari` & `dren`
         if char_len == 3
             && rattrs.contains(RootAttribute::Ext)
+            && raw_surf != "ari"
             && train_counts.get(raw_surf).copied().unwrap_or(0) < 20
         {
             continue;
@@ -2525,6 +2569,9 @@ fn main() {
         {
             if is_vulgar_item {
                 vulgar_stems.insert(raw_surf.clone());
+            } else if matches!(raw_surf.as_str(), "ari" | "gayriresmi" | "halet") {
+                clean_stems.insert(raw_surf.clone());
+                all_caps_nosuggest.insert(raw_surf.clone());
             } else {
                 clean_stems.insert(raw_surf.clone());
                 suggestible_stems.insert(raw_surf.clone());
@@ -4592,8 +4639,19 @@ fn add_modern_turkish_lemmas(
             }
             if matches!(
                 base,
-                "Istanbul" | "Islam" | "Islamic" | "Izmir" | "Iğdir" | "Isparta"
-            ) && base != "Isparta"
+                "Istanbul" | "Islam" | "Islamic" | "Izmir" | "Iğdir" | "İzmır" | "TÜrkiye"
+                    | "Türkİye" | "Türkıye" | "Turkiye" | "TURKIYE" | "TURKİYE" | "Beşıktaş"
+                    | "Dışışleri" | "Benım" | "Kadiköy"
+                    | "Yenikapi" | "Hrıstiyan" | "Hırıstiyan" | "Hiristiyan" | "Cebıt" | "Emıtt"
+                    | "Insıder" | "Internatıonal" | "Lınkedın" | "Mcıntyre" | "Reıdın" | "Shıeld"
+                    | "Unıversıade" | "Tıkrit" | "Tıkriti" | "İşid" | "Işid" | "ISTANBUL"
+                    | "TÜRKIYE" | "IZMIR" | "İZMIR" | "ISLAM" | "IĞDIR" | "IŞID" | "İŞID"
+                    | "AIHM" | "BIST" | "GSYIH" | "IMKB" | "IKSV" | "ITSO" | "IDEF" | "IKDP"
+                    | "IHA" | "BEŞIKTAŞ" | "DIŞIŞLERI"
+            ) || base.starts_with("Hıristiyan")
+                || base.starts_with("Hrıstiyan")
+                || base.starts_with("Hırıstiyan")
+                || base.starts_with("Hiristiyan")
             {
                 continue;
             }
@@ -5018,7 +5076,7 @@ fn write_aff_file(
     let file = File::create(aff_path).expect("failed to create .aff");
     let mut w = BufWriter::with_capacity(1 << 20, file);
 
-    writeln!(w, "# Modern Turkish Hunspell Dictionary (zemberek-hunspell-tr v2.0)").unwrap();
+    writeln!(w, "# Modern Turkish Hunspell Dictionary (zemberek-hunspell-tr v2.0.1)").unwrap();
     writeln!(w, "# Generated from Zemberek-NLP 2026 Lexicon & Materialized FST").unwrap();
     writeln!(w, "# License: Apache-2.0").unwrap();
     writeln!(w, "LANG tr_TR").unwrap();
@@ -5157,8 +5215,12 @@ fn write_dic_file(
 ) -> (usize, usize, usize, usize) {
     let mut merged_words: BTreeMap<String, InlinedDicEntry> = BTreeMap::new();
 
+    let is_lowercase_only_blocked = |s: &str| {
+        s == "birgün" || s.starts_with("hristiyan") || s.starts_with("hıristiyan")
+    };
+
     for (stem, pkeys) in stem_to_paradigms {
-        if stem.len() > 100 || forbidden_stems.contains(stem) {
+        if stem.len() > 100 || forbidden_stems.contains(stem) || is_lowercase_only_blocked(stem) {
             continue;
         }
         let dst = merged_words.entry(stem.clone()).or_default();
@@ -5178,7 +5240,7 @@ fn write_dic_file(
     }
 
     for (w, inl) in inlined_dic_entries {
-        if w.len() > 100 || forbidden_stems.contains(w) {
+        if w.len() > 100 || forbidden_stems.contains(w) || is_lowercase_only_blocked(w) {
             continue;
         }
         let dst = merged_words.entry(w.clone()).or_default();

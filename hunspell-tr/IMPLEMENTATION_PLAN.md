@@ -1,6 +1,6 @@
 # Modern Turkish Spellchecker for Chrome (`tr-TR-5-0.bdic`) — Implementation & Evaluation Report
 
-**Status:** Completed & Verified End-to-End (`v2.0.0` — `3,357,563 B` / `3.36 MB` / `3.20 MiB`, 5–6 Morpheme 2-Fold FST Horizon + `1.61B`-Word Leak-Free Corpus Scaling + 4-Pass Zero-Loss RSS Optimization + Live-TDK Circumflex & 2023 12th Ed. Sync + `RootAttribute::Vulgar` `NOSUGGEST` Guard + Live Chrome 158 Verification)  
+**Status:** Completed & Verified End-to-End (`v2.0.1` — `3,358,671 B` / `3.36 MB` / `3.20 MiB`, 5–6 Morpheme 2-Fold FST Horizon + `1.61B`-Word Leak-Free Corpus Scaling + 4-Pass Zero-Loss RSS Optimization + Live-TDK Circumflex & 2023 12th Ed. Sync + `RootAttribute::Vulgar` `NOSUGGEST` Guard + Live Chrome 158 Verification)  
 **License:** Apache License 2.0 (Zemberek-NLP `RootLexicon` & Morphophonemic Paradigm Compiler)
 
 ---
@@ -11,7 +11,7 @@ Google Chrome currently ships an 18-year-old flat Turkish binary dictionary (`tr
 
 We built a deterministic Rust paradigm compiler (`hunspell-tr/generator`) atop Zemberek-NLP's `68,439`-entry lexicon, materialized morphotactic FST (5–6 morpheme horizon), and leak-free `1.61B`-word formal corpus mining (`mine_corpus.rs`), verified directly with Chromium's exact C++ `convert_dict` and `HUNSPELL_CHROME_CLIENT` `BDict` engine (`bdict_reader.cc` + `third_party/hunspell`):
 
-- **Size & Memory:** **`3,357,563 B` (`3.36 MB` / `3.20 MiB`)** — **`65.2%` smaller (`2.87×` reduction)** than `tr-TR-4-0.bdic` (`9.64 MB`), **`47.0 ms` init (`2.4×` faster than post-arena Legacy `114.2 ms` / `6.3×` faster than historical `298 ms`)**, **`+7.96 MiB` `dAnon` per-renderer private heap (`+8,596 KiB` RSS delta; `11.91 MiB` total Cold→Ready `mmap` + heap RSS vs. Legacy's `17.23 MiB` — `30.9%` lower total RAM!)**.
+- **Size & Memory:** **`3,358,671 B` (`3.36 MB` / `3.20 MiB`)** — **`65.2%` smaller (`2.87×` reduction)** than `tr-TR-4-0.bdic` (`9.64 MB`), **`47.0 ms` init (`2.4×` faster than post-arena Legacy `114.2 ms` / `6.3×` faster than historical `298 ms`)**, **`+7.96 MiB` `dAnon` per-renderer private heap (`+8,596 KiB` RSS delta; `11.91 MiB` total Cold→Ready `mmap` + heap RSS vs. Legacy's `17.23 MiB` — `30.9%` lower total RAM!)**.
 - **5–6 Morpheme Agglutinative Coverage:** **`17,103,577` paradigm–suffix pairs** compressed **`521.1×`** into `34,311` `SFX` lines (**`32,820` `SfxEntry` objects** across `106` deduplicated Layer-2 + `1,385` per-stem homonym-safe biclique Layer-1 blocks, plus `303` low-fanout `<=12`-stem blocks / `8,027` rules inlined into the zero-heap `.bdic` stem trie across `143,807` stems and `5,971` `AF` groups; `alen <= 8`, `max homonyms = 27 <= 32`, zero `bdict_writer.cc` truncation).
 - **Complex `>=4`-Suffix Benchmark (`100,000` Held-Out Words):** **`95.98%` (`95,976 / 100,000`)** vs. Legacy `tr-TR-4-0.bdic`'s `61.80%` (**`+34.18 pp` recall gain** on long multi-suffix Turkish words such as `değiştiremiyordum`, `gerçekleştirmenizde`, `öğrencilerimizdendi`, `kucaklaşmaysa`).
 - **204.8M-Token Zemberek Java `0.20.1` Strict Recall (`STRICT_SPELL_OK`):** **`99.92%` on 2025 Formal Turkish (`55×` fewer false red underlines than Legacy `95.39%`)**, **`99.90%` overall tokens**, **`97.89%` unique valid types (`1,358,450` vs. Legacy `916,303` = `+442,147` more valid word forms)**, and **`80.09%` Formal `DYNAMIC_RUNTIME` recall**.
@@ -40,11 +40,11 @@ We built a deterministic Rust paradigm compiler (`hunspell-tr/generator`) atop Z
 
 ---
 
-## 3. Benchmark Suite (`tr-TR-4-0.bdic` vs. `tr-TR-5-0.bdic` v2.0.0)
+## 3. Benchmark Suite (`tr-TR-4-0.bdic` vs. `tr-TR-5-0.bdic` v2.0.1)
 
-| Metric | Legacy 2008 `tr-TR-4-0.bdic` | Depth-3 Scaled (`2.57 MB`) | **Final v2.0.0 (`3.36 MB`, Depth 5–6)** | Improvement (Final vs. Legacy) |
+| Metric | Legacy 2008 `tr-TR-4-0.bdic` | Depth-3 Scaled (`2.57 MB`) | **Final v2.0.1 (`3.36 MB`, Depth 5–6)** | Improvement (Final vs. Legacy) |
 | :--- | ---: | ---: | ---: | :--- |
-| **Compiled `.bdic` Size** | `9,644,083 B` (`9.64 MB` / `9.20 MiB`) | `2,569,930 B` (`2.57 MB`) | **`3,357,563 B` (`3.36 MB` / `3.20 MiB`)** | **65.2% smaller (`2.87×` reduction)** |
+| **Compiled `.bdic` Size** | `9,644,083 B` (`9.64 MB` / `9.20 MiB`) | `2,569,930 B` (`2.57 MB`) | **`3,358,671 B` (`3.36 MB` / `3.20 MiB`)** | **65.2% smaller (`2.87×` reduction)** |
 | **`AF` Flag-Group Section** | `6,487,281 B` (`21,826` groups) | `136,504 B` (`4,275` groups) | **`203,265 B` (`5,971` groups, `homonyms <= 27`)** | **96.9% smaller (`0` truncation)** |
 | **Affix Rules (`SFX`) Section** | `769,555 B` (`20,000` `SfxEntry`s) | `828,546 B` (`35,725` `SfxEntry`s) | **`807,536 B` (`34,311` lines / `32,820` `SfxEntry`s)** | **`521.1×` compression (`17.1M` pairs)** |
 | **Stem Prefix Trie (`.dic`)** | `2,387,092 B` (`244,473` stems) | `1,594,620 B` (`105,590` stems) | **`2,326,844 B` (`143,807` stems, `0 B` heap)** | **Zero-heap shared `mmap` trie** |
@@ -78,7 +78,7 @@ Evaluated across **1.63 GB (`204,770,819` running tokens | `2,172,106` unique su
 
 Full root-cause investigation and step-by-step compiler pass measurements are documented in [`RSS_OPTIMIZATION_REPORT.md`](https://github.com/mdakin/zemberek-browser/blob/main/hunspell-tr/RSS_OPTIMIZATION_REPORT.md).
 
-| `/proc/self/smaps_rollup` & `mallinfo2` Metric | Legacy 2008 `tr-TR-4-0.bdic` (`9.64 MB`) | Depth-3 Scaled (`2.57 MB`) | Depth 5–6 Pre-Memory Pass (`3.13 MB`) | **Final v2.0.0 `tr-TR-5-0.bdic` (`3.36 MB`)** |
+| `/proc/self/smaps_rollup` & `mallinfo2` Metric | Legacy 2008 `tr-TR-4-0.bdic` (`9.64 MB`) | Depth-3 Scaled (`2.57 MB`) | Depth 5–6 Pre-Memory Pass (`3.13 MB`) | **Final v2.0.1 `tr-TR-5-0.bdic` (`3.36 MB`)** |
 | :--- | ---: | ---: | ---: | ---: |
 | **Faulted `.bdic` `mmap` (`Shared_Clean`)** | `+9.51 MiB` (`9.64 MB`) | `+2.77 MiB` (`2.57 MB`) | `+3.37 MiB` (`3.13 MB`) | **`+3.56 MiB` (`3.36 MB`, `-62.6%` vs. Legacy)** |
 | **`SfxEntry` Heap Objects (`240 B/rule`)** | `20,000` (`4.58 MiB`) | `35,725` (`8.18 MiB`) | `41,219` (`9.43 MiB`) | **`32,820` (`7.51 MiB`, `521.1×` compression)** |
@@ -102,6 +102,6 @@ Full root-cause investigation and step-by-step compiler pass measurements are do
 ## 7. Upstream Chromium Integration Checklist
 
 1. **`chromium/deps/hunspell_dictionaries.git` (CL #1):**
-   - Add `tr-TR-5-0.bdic` alongside `tr-TR-4-0.bdic`, update `tr.aff`, `tr.dic`, `README_tr.txt`, and update `README.chromium` (`COPYING.Apache`, `hunspell-tr-v2.0.0` release tag).
+   - Add `tr-TR-5-0.bdic` alongside `tr-TR-4-0.bdic`, update `tr.aff`, `tr.dic`, `README_tr.txt`, and update `README.chromium` (`COPYING.Apache`, `hunspell-tr-v2.0.1` release tag).
 2. **`chromium/src.git` (CL #2, once `tr-tr-5-0.bdic` returns `HTTP 200` on EdgeDL / Lorry):**
    - Update `components/spellcheck/common/spellcheck_common.cc` (`{"tr-TR", "-4-0"}` -> `{"tr-TR", "-5-0"}`).
