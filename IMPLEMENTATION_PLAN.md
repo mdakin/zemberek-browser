@@ -334,7 +334,7 @@ sequenceDiagram
    * `"manifest_version": 3`, `"minimum_chrome_version": "116"`, real generated `16×16`, `48×48`, `128×128` PNG icons, `"permissions": ["offscreen", "storage", "contextMenus", "activeTab"]` (optional per-site or opt-in host permissions for automatic inline checking).
    * **Ephemeral SW Safety:** Zero global state in `service-worker.ts`; guard `chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['WORKERS'], justification: '...' })` with `chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] })` + an in-flight promise/session lock.
    * **Storage Bridge:** Because `chrome.storage` is unavailable in `chrome.offscreen`, `service-worker.ts` listens to `chrome.storage.onChanged` and forwards user-dictionary deltas (`chrome.storage.sync` up to `80 KB` across chunked keys, automatic overflow to `chrome.storage.local`) and mode settings (`Studio` vs `Lite`, `CircumflexMode`) to `offscreen.ts`.
-   * **Context Menu:** *"Deasciify / Normalize Selection with Zemberek"* with injected Shadow-DOM toast confirmation.
+   * **Context Menu:** *"Deasciify / Normalize Selection with Zemberek"* applying directly to editable selections or clipboard.
 2. **Singleton Offscreen Host (`offscreen.html`, `offscreen.ts`, `wasm-worker.ts`):**
    * `offscreen.ts` accepts `chrome.runtime.onConnect` ports named `'zmbk-check'` directly from content scripts and multiplexes requests by `(portId, reqId)` over a `MessageChannel` to `wasm-worker.ts` — keeping **one single Wasm instance across 50+ tabs**.
 3. **Non-Destructive Editor Surface (`content-script.ts`):**

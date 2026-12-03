@@ -1,4 +1,8 @@
 import { LIMITS } from "./shared/protocol";
+import {
+  createCopyFeedbackController,
+  createDraftStorageController,
+} from "./shared/ui-helpers";
 import type { TokenDisambiguation, WasmSpanIssue } from "./wasm/zemberek-client";
 
 const statusEl = document.getElementById("sp-status") as HTMLSpanElement;
@@ -13,9 +17,9 @@ const btnSettings = document.getElementById("sp-btn-settings") as HTMLButtonElem
 const issuesContainer = document.getElementById("sp-issues") as HTMLDivElement;
 const morphContainer = document.getElementById("sp-morph") as HTMLDivElement;
 
-const copyTimers = new WeakMap<HTMLButtonElement, number>();
-let lastCopyMessage = "";
-let draftSaveTimer: number | null = null;
+const copyFeedback = createCopyFeedbackController();
+const draftStorage = createDraftStorageController(LIMITS.DRAFT_STORAGE_MAX_CHARS);
+
 let isBusy = false;
 
 function setActionButtonsBusy(busy: boolean): void {
@@ -26,78 +30,11 @@ function setActionButtonsBusy(busy: boolean): void {
   btnMorph.disabled = busy;
 }
 
-function scheduleDraftSave(rawValue: string): void {
-  if (draftSaveTimer !== null) {
-    window.clearTimeout(draftSaveTimer);
-  }
-  draftSaveTimer = window.setTimeout(() => {
-    draftSaveTimer = null;
-    const bounded =
-      rawValue.length > LIMITS.DRAFT_STORAGE_MAX_CHARS
-        ? rawValue.slice(0, LIMITS.DRAFT_STORAGE_MAX_CHARS)
-        : rawValue;
-    void chrome.storage.local.set({ zmbk_scratch_draft: bounded }).catch(() => null);
-  }, LIMITS.DRAFT_SAVE_DEBOUNCE_MS);
-}
-
-function saveDraftImmediate(rawValue: string): Promise<void> {
-  if (draftSaveTimer !== null) {
-    window.clearTimeout(draftSaveTimer);
-    draftSaveTimer = null;
-  }
-  const bounded =
-    rawValue.length > LIMITS.DRAFT_STORAGE_MAX_CHARS
-      ? rawValue.slice(0, LIMITS.DRAFT_STORAGE_MAX_CHARS)
-      : rawValue;
-  return chrome.storage.local
-    .set({ zmbk_scratch_draft: bounded })
-    .then(() => undefined)
-    .catch(() => undefined);
-}
-
 function showContainerMessage(container: HTMLElement, text: string): void {
   const span = document.createElement("span");
   span.className = "meta";
   span.textContent = text;
   container.replaceChildren(span);
-}
-
-function reportCopyResult(button: HTMLButtonElement, ok: boolean): void {
-  const tip = button.nextElementSibling as HTMLElement | null;
-  const prevTimer = copyTimers.get(button);
-  if (prevTimer !== undefined) {
-    window.clearTimeout(prevTimer);
-  }
-  button.removeAttribute("data-copied");
-  button.removeAttribute("data-failed");
-
-  let message = ok ? "Kopyalandı" : "Kopyalanamadı";
-  if (message === lastCopyMessage) {
-    message += "\u00A0";
-  }
-  lastCopyMessage = message;
-
-  if (tip) {
-    tip.textContent = "";
-  }
-  void button.offsetWidth;
-  button.setAttribute(ok ? "data-copied" : "data-failed", "");
-  if (tip) {
-    requestAnimationFrame(() => {
-      tip.textContent = message;
-    });
-  }
-
-  copyTimers.set(
-    button,
-    window.setTimeout(() => {
-      button.removeAttribute("data-copied");
-      button.removeAttribute("data-failed");
-      if (tip) {
-        tip.textContent = "";
-      }
-    }, 1800)
-  );
 }
 
 function resetPanelsToIdle(): void {
@@ -110,9 +47,9 @@ function resetPanelsToIdle(): void {
 }
 
 async function initSidePanel(): Promise<void> {
-  const saved = await chrome.storage.local.get("zmbk_scratch_draft");
-  if (typeof saved.zmbk_scratch_draft === "string") {
-    editorEl.value = saved.zmbk_scratch_draft.slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
+  const saved = await draftStorage.loadRaw();
+  if (saved !== undefined) {
+    editorEl.value = saved.slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
   }
 }
 
@@ -130,7 +67,7 @@ editorEl.addEventListener("paste", (ev) => {
 });
 
 editorEl.addEventListener("input", () => {
-  scheduleDraftSave(editorEl.value);
+  draftStorage.scheduleSave(editorEl.value);
 });
 
 function renderIssues(
@@ -168,11 +105,16 @@ function renderIssues(
     applyBtn.type = "button";
     applyBtn.textContent = "Uygula";
     applyBtn.addEventListener("click", () => {
+      // Guard against stale UTF-16 offsets if the user manually edited `#sp-editor` after running Denetle
+      if (editorEl.value.slice(iss.utf16Start, iss.utf16End) !== rawSlice) {
+        void runCheck();
+        return;
+      }
       editorEl.value =
         editorEl.value.slice(0, iss.utf16Start) +
         iss.replacement +
         editorEl.value.slice(iss.utf16End);
-      void saveDraftImmediate(editorEl.value);
+      void draftStorage.saveImmediate(editorEl.value);
       void runCheck();
     });
 
@@ -295,75 +237,44 @@ async function runCheck(): Promise<void> {
   }
 }
 
+async function runSidePanelTransform(
+  op: "NORMALIZE" | "DEASCIIFY",
+  doneLabel: string
+): Promise<void> {
+  const text = editorEl.value;
+  if (!text.trim() || isBusy) return;
+  if (!checkSidePanelMaxChars(text)) return;
+
+  setActionButtonsBusy(true);
+  let updated = false;
+  try {
+    const reply = await chrome.runtime.sendMessage({
+      type: "PROXY_OFFSCREEN",
+      payload: { type: op, text },
+    });
+    if (reply?.ok && typeof reply.result === "string") {
+      editorEl.value = reply.result;
+      await draftStorage.saveImmediate(editorEl.value);
+      updated = true;
+    } else if (reply?.error) {
+      statusEl.textContent = "Sınır aşıldı";
+      showContainerMessage(issuesContainer, String(reply.error));
+    }
+  } finally {
+    setActionButtonsBusy(false);
+  }
+  if (updated) {
+    if (editorEl.value.length <= LIMITS.POPUP_MAX_CHARS) {
+      await runCheck();
+    } else {
+      statusEl.textContent = doneLabel;
+    }
+  }
+}
+
 btnCheck.addEventListener("click", () => void runCheck());
-
-btnNormalize.addEventListener("click", () => {
-  void (async () => {
-    const text = editorEl.value;
-    if (!text.trim() || isBusy) return;
-    if (!checkSidePanelMaxChars(text)) return;
-
-    setActionButtonsBusy(true);
-    let updated = false;
-    try {
-      const reply = await chrome.runtime.sendMessage({
-        type: "PROXY_OFFSCREEN",
-        payload: { type: "NORMALIZE", text },
-      });
-      if (reply?.ok && typeof reply.result === "string") {
-        editorEl.value = reply.result;
-        await saveDraftImmediate(editorEl.value);
-        updated = true;
-      } else if (reply?.error) {
-        statusEl.textContent = "Sınır aşıldı";
-        showContainerMessage(issuesContainer, String(reply.error));
-      }
-    } finally {
-      setActionButtonsBusy(false);
-    }
-    if (updated) {
-      if (editorEl.value.length <= LIMITS.POPUP_MAX_CHARS) {
-        await runCheck();
-      } else {
-        statusEl.textContent = "Düzeltildi";
-      }
-    }
-  })();
-});
-
-btnDeasc.addEventListener("click", () => {
-  void (async () => {
-    const text = editorEl.value;
-    if (!text.trim() || isBusy) return;
-    if (!checkSidePanelMaxChars(text)) return;
-
-    setActionButtonsBusy(true);
-    let updated = false;
-    try {
-      const reply = await chrome.runtime.sendMessage({
-        type: "PROXY_OFFSCREEN",
-        payload: { type: "DEASCIIFY", text },
-      });
-      if (reply?.ok && typeof reply.result === "string") {
-        editorEl.value = reply.result;
-        await saveDraftImmediate(editorEl.value);
-        updated = true;
-      } else if (reply?.error) {
-        statusEl.textContent = "Sınır aşıldı";
-        showContainerMessage(issuesContainer, String(reply.error));
-      }
-    } finally {
-      setActionButtonsBusy(false);
-    }
-    if (updated) {
-      if (editorEl.value.length <= LIMITS.POPUP_MAX_CHARS) {
-        await runCheck();
-      } else {
-        statusEl.textContent = "Tamamlandı";
-      }
-    }
-  })();
-});
+btnNormalize.addEventListener("click", () => void runSidePanelTransform("NORMALIZE", "Düzeltildi"));
+btnDeasc.addEventListener("click", () => void runSidePanelTransform("DEASCIIFY", "Tamamlandı"));
 
 btnMorph.addEventListener("click", () => {
   void (async () => {
@@ -406,25 +317,11 @@ btnMorph.addEventListener("click", () => {
   })();
 });
 
-btnCopy.addEventListener("click", () => {
-  void (async () => {
-    if (!editorEl.value) return;
-    try {
-      await navigator.clipboard.writeText(editorEl.value);
-      reportCopyResult(btnCopy, true);
-    } catch {
-      reportCopyResult(btnCopy, false);
-    }
-  })();
-});
+btnCopy.addEventListener("click", () => void copyFeedback.copyWithFeedback(btnCopy, editorEl.value));
 
 btnClear.addEventListener("click", () => {
-  if (draftSaveTimer !== null) {
-    window.clearTimeout(draftSaveTimer);
-    draftSaveTimer = null;
-  }
   editorEl.value = "";
-  void chrome.storage.local.remove("zmbk_scratch_draft").catch(() => null);
+  void draftStorage.clear();
   resetPanelsToIdle();
   editorEl.focus();
 });

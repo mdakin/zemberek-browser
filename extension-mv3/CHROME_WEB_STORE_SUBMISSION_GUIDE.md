@@ -1,6 +1,6 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
-**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.11`, Manifest V3)  
+**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.12`, Manifest V3)  
 **Extension Directory:** `extension-mv3/`  
 **Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
@@ -81,12 +81,15 @@ Because `manifest.json` declares `host_permissions` (`http://*/*`, `https://*/*`
 
 ---
 
-### Step 2: Prepare Mandatory Store Graphics
+### Step 2: Mandatory Store Graphics (Ready in `assets/cws/`)
 
-Check your current asset status:
-- **Store Icon (`128×128` PNG):** ✅ Already generated at `extension-mv3/dist/icons/icon-128.png`.
-- **Screenshots (`1280×800` PNG or JPEG, 1 required, 3–4 recommended):** ⬜ Must be captured before submitting.
-- **Small Promo Tile (`440×280` PNG or JPEG, optional but strongly recommended):** ⬜ Needed for featured placement and category browsing.
+All required and recommended CWS graphics are converted to **24-bit RGB PNG (no alpha channel)** and ready to upload:
+- **Store Icon (`128×128` PNG):** ✅ `extension-mv3/dist/icons/icon-128.png`
+- **Screenshots (`1280×800` 24-bit RGB PNG):**
+  - ✅ `assets/cws/cws-screenshot-1-spellcheck.png` (Inline proofreading + hover suggestion card)
+  - ✅ `assets/cws/cws-screenshot-2-popup.png` (Material 3 toolbar Popup + per-site toggle)
+  - ✅ `assets/cws/cws-screenshot-3-sidepanel.png` (Side Panel Writing Studio + morphological analyzer)
+- **Small Promo Tile (`440×280` 24-bit RGB PNG):** ✅ `assets/cws/cws-promo-small-440x280.png`
 
 **Strict CWS Image Rules (Violating These Blocks Upload):**
 - Exact pixel dimensions: **`1280×800`** (preferred) or `640×400` for screenshots; **`440×280`** for Small Promo Tile.
@@ -222,7 +225,7 @@ Checks and corrects Turkish spelling, clitic spacing (-de/-da, mi, ki), and miss
   ```
 - **`Host permission` (`http://*/*`, `https://*/*`) justification:**
   ```text
-  Required for inline Turkish spellchecking and proofreading across websites where users write Turkish text (webmail, forums, CMS editors, social platforms). Content scripts run at document_idle, inspect only editable fields (<textarea>, <input>, and contenteditable elements), render non-destructive wavy underlines/hover suggestion cards locally, and never transmit any page or user text over the network.
+  Required for inline Turkish spellchecking and proofreading across websites where users write Turkish text (webmail, forums, CMS editors, iframe rich-text editors, social platforms). Content scripts run at document_idle, inspect only eligible prose fields (<textarea>, subject/title <input>, and contenteditable elements while excluding password, login, OTP, payment, search, and code fields), render non-destructive wavy underlines/hover suggestion cards locally, and never transmit any page or user text over the network.
   ```
 
 #### 6.3 Remote Code Question
@@ -251,7 +254,7 @@ In the **Privacy Practices** (or submission confirmation) **Additional Notes / T
 
 1. Source Code & Binary Assets:
    - Full public source repository: https://github.com/mdakin/zemberek-browser
-   - `zemberek_wasm.wasm` (904 KiB raw / 339 KiB gzipped) is compiled deterministically from the zero-dependency Rust workspace (`crates/zemberek-*`) using `cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm`. `'wasm-unsafe-eval'` in `content_security_policy` is used solely to instantiate this bundled local WebAssembly module (required by Chrome MV3 for local Wasm).
+   - `zemberek_wasm.wasm` (1,007 KiB raw / 379 KiB gzipped) is compiled deterministically from the zero-dependency Rust workspace (`crates/zemberek-*`) using `cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm`. `'wasm-unsafe-eval'` in `content_security_policy` is used solely to instantiate this bundled local WebAssembly module (required by Chrome MV3 for local Wasm).
    - `zemberek_lite.zmbk` (3.35 MiB) and `zemberek_studio.zmbk` (22.8 MiB) are static, read-only binary Turkish morphological lexicon and trigram language-model lookup tables (NOT executable code).
    - `connect-src 'self'; object-src 'none'` strictly blocks all outbound network requests and plugin embeds; zero user data leaves the browser.
 

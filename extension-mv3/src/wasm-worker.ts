@@ -153,7 +153,11 @@ function checkSingleChunkWithLanguageGate(
   flags: number,
   ignoreNonTurkish: boolean
 ): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean } {
-  if (utf8Encoder.encode(text).byteLength > client.inputCapacity) {
+  // UTF-8 is at most 3 bytes per UTF-16 code unit; skip allocating a UTF-8 buffer when guaranteed <= capacity
+  if (
+    text.length * 3 > client.inputCapacity &&
+    utf8Encoder.encode(text).byteLength > client.inputCapacity
+  ) {
     throw new Error("Metin çok uzun (64 KB Wasm sınırı aşıldı).");
   }
 
@@ -298,46 +302,54 @@ async function ensureEngineLoaded(desiredProfile: EngineProfile): Promise<Zember
   return client;
 }
 
+function runCheckOperation(
+  client: ZemberekWasmClient,
+  text: string
+): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean; elapsedMs: number } {
+  const t0 = performance.now();
+  const flags = settings.engineProfile === "lite" ? CHECK_FLAG_FORCE_LITE : 0;
+  const { issues, skippedNonTurkish } = checkParagraphWithLanguageGate(
+    client,
+    text,
+    flags,
+    settings.ignoreNonTurkish
+  );
+  return {
+    issues,
+    skippedNonTurkish,
+    elapsedMs: Number((performance.now() - t0).toFixed(3)),
+  };
+}
+
 async function handlePortRequest(req: ContentPortRequest): Promise<ContentPortResponse> {
   const client = await ensureEngineLoaded(settings.engineProfile);
 
   switch (req.type) {
     case "CHECK_PARAGRAPH": {
-      const t0 = performance.now();
-      const flags = settings.engineProfile === "lite" ? CHECK_FLAG_FORCE_LITE : 0;
-      const { issues, skippedNonTurkish } = checkParagraphWithLanguageGate(
-        client,
-        req.text,
-        flags,
-        settings.ignoreNonTurkish
-      );
+      const { issues, skippedNonTurkish, elapsedMs } = runCheckOperation(client, req.text);
       return {
         type: "CHECK_RESULT",
         reqId: req.reqId,
         paragraphHash: req.paragraphHash,
         issues,
-        elapsedMs: Number((performance.now() - t0).toFixed(3)),
+        elapsedMs,
         skippedNonTurkish,
       };
     }
 
-    case "ANALYZE_TOKEN": {
-      const tokens = analyzeSafe(client, req.text);
+    case "ANALYZE_TOKEN":
       return {
         type: "ANALYZE_RESULT",
         reqId: req.reqId,
-        tokens,
+        tokens: analyzeSafe(client, req.text),
       };
-    }
 
-    case "NORMALIZE_TEXT": {
-      const result = normalizeSafe(client, req.text);
+    case "NORMALIZE_TEXT":
       return {
         type: "NORMALIZE_RESULT",
         reqId: req.reqId,
-        result,
+        result: normalizeSafe(client, req.text),
       };
-    }
   }
 }
 
@@ -371,6 +383,11 @@ self.addEventListener("message", (event: MessageEvent) => {
     const rpcId = Number(msg.rpcId);
     (async () => {
       try {
+        const client = await ensureEngineLoaded(
+          (msg.op === "SYNC_STATE" && msg.settings?.engineProfile) || settings.engineProfile
+        );
+        let result: Record<string, unknown>;
+
         switch (msg.op) {
           case "SYNC_STATE": {
             if (msg.settings) {
@@ -379,82 +396,46 @@ self.addEventListener("message", (event: MessageEvent) => {
             if (Array.isArray(msg.userWords)) {
               cachedUserWords = msg.userWords.map(String);
             }
-            const client = await ensureEngineLoaded(settings.engineProfile);
             client.syncUserWords(cachedUserWords);
-            self.postMessage({
-              kind: "RPC_REPLY",
-              rpcId,
-              result: {
-                capabilities: client.capabilities,
-                wasmMemoryBytes: client.memoryBytes,
-              },
-            });
+            result = {
+              capabilities: client.capabilities,
+              wasmMemoryBytes: client.memoryBytes,
+            };
             break;
           }
 
-          case "NORMALIZE": {
-            const client = await ensureEngineLoaded(settings.engineProfile);
-            const result = normalizeSafe(client, String(msg.text ?? ""));
-            self.postMessage({ kind: "RPC_REPLY", rpcId, result: { result } });
+          case "NORMALIZE":
+            result = { result: normalizeSafe(client, String(msg.text ?? "")) };
             break;
-          }
 
           case "DEASCIIFY": {
-            const client = await ensureEngineLoaded(settings.engineProfile);
             const mode = (msg.circumflexMode ?? settings.circumflexMode) as CircumflexOption;
-            const result = deasciifySafe(client, String(msg.text ?? ""), mode);
-            self.postMessage({ kind: "RPC_REPLY", rpcId, result: { result } });
+            result = { result: deasciifySafe(client, String(msg.text ?? ""), mode) };
             break;
           }
 
-          case "CHECK_PARAGRAPH": {
-            const client = await ensureEngineLoaded(settings.engineProfile);
-            const t0 = performance.now();
-            const flags = settings.engineProfile === "lite" ? CHECK_FLAG_FORCE_LITE : 0;
-            const { issues, skippedNonTurkish } = checkParagraphWithLanguageGate(
-              client,
-              String(msg.text ?? ""),
-              flags,
-              settings.ignoreNonTurkish
-            );
-            self.postMessage({
-              kind: "RPC_REPLY",
-              rpcId,
-              result: {
-                issues,
-                skippedNonTurkish,
-                elapsedMs: Number((performance.now() - t0).toFixed(3)),
-              },
-            });
+          case "CHECK_PARAGRAPH":
+            result = runCheckOperation(client, String(msg.text ?? ""));
             break;
-          }
 
-          case "ANALYZE": {
-            const rawText = String(msg.text ?? "");
-            const client = await ensureEngineLoaded(settings.engineProfile);
-            const tokens = analyzeSafe(client, rawText);
-            self.postMessage({ kind: "RPC_REPLY", rpcId, result: { tokens } });
+          case "ANALYZE":
+            result = { tokens: analyzeSafe(client, String(msg.text ?? "")) };
             break;
-          }
 
-          case "STATS": {
-            const client = await ensureEngineLoaded(settings.engineProfile);
-            self.postMessage({
-              kind: "RPC_REPLY",
-              rpcId,
-              result: {
-                wasmMemoryBytes: client.memoryBytes,
-                capabilities: client.capabilities,
-                engineProfile: settings.engineProfile,
-                userWordCount: cachedUserWords.length,
-              },
-            });
+          case "STATS":
+            result = {
+              wasmMemoryBytes: client.memoryBytes,
+              capabilities: client.capabilities,
+              engineProfile: settings.engineProfile,
+              userWordCount: cachedUserWords.length,
+            };
             break;
-          }
 
           default:
             throw new Error(`Unsupported worker op: ${String(msg.op)}`);
         }
+
+        self.postMessage({ kind: "RPC_REPLY", rpcId, result });
       } catch (err) {
         self.postMessage({
           kind: "RPC_REPLY",

@@ -1,4 +1,9 @@
-import { DEFAULT_SETTINGS, LIMITS, type ExtensionSettings } from "./protocol";
+import {
+  DEFAULT_SETTINGS,
+  LIMITS,
+  type ExtensionSettings,
+  type FieldScope,
+} from "./protocol";
 
 const SETTINGS_KEY = "zmbk_settings";
 const SYNC_CHUNK_PREFIX = "zmbk_dict_chunk_";
@@ -22,22 +27,105 @@ export function isValidCustomDictionaryWord(raw: string): boolean {
   return /\p{L}/u.test(trimmed);
 }
 
+export function normalizeDomainEntry(raw: string): string | null {
+  let candidate = raw.trim().toLowerCase();
+  if (!candidate) return null;
+  if (candidate.includes("://")) {
+    try {
+      candidate = new URL(candidate).hostname.toLowerCase();
+    } catch {
+      return null;
+    }
+  } else {
+    candidate = candidate.split("/")[0]?.split(":")[0]?.trim() ?? "";
+  }
+  candidate = candidate.replace(/^\.+|\.+$/g, "");
+  if (
+    !candidate ||
+    candidate.length > LIMITS.DOMAIN_MAX_CHARS ||
+    /\s/.test(candidate) ||
+    !/^[\p{L}\p{N}.-]+$/u.test(candidate)
+  ) {
+    return null;
+  }
+  return candidate;
+}
+
+export function isDomainInDisabledList(
+  hostname: string,
+  disabledDomains: readonly string[]
+): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.+$/g, "");
+  if (!host || disabledDomains.length === 0) return false;
+  for (const raw of disabledDomains) {
+    const d = raw.trim().toLowerCase();
+    if (!d) continue;
+    if (host === d || host.endsWith(`.${d}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sanitizeFieldScope(val: unknown): FieldScope {
+  if (val === "prose" || val === "all-inputs" || val === "manual") {
+    return val;
+  }
+  return DEFAULT_SETTINGS.fieldScope;
+}
+
+function sanitizeDisabledDomains(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of val) {
+    if (typeof item !== "string") continue;
+    const norm = normalizeDomainEntry(item);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+      if (out.length >= LIMITS.DISABLED_DOMAINS_MAX) break;
+    }
+  }
+  return out;
+}
+
+export function parseSettings(
+  stored: Partial<ExtensionSettings> | undefined,
+  fallback: ExtensionSettings = DEFAULT_SETTINGS
+): ExtensionSettings {
+  const engineProfile = stored?.engineProfile ?? fallback.engineProfile;
+  const circumflexMode = stored?.circumflexMode ?? fallback.circumflexMode;
+  return {
+    enabled: Boolean(stored?.enabled ?? fallback.enabled),
+    engineProfile: engineProfile === "lite" ? "lite" : "studio",
+    circumflexMode:
+      circumflexMode === "none" || circumflexMode === "full" || circumflexMode === "disambiguation"
+        ? circumflexMode
+        : fallback.circumflexMode,
+    ignoreNonTurkish: Boolean(stored?.ignoreNonTurkish ?? fallback.ignoreNonTurkish),
+    suppressNativeSpellcheck: Boolean(
+      stored?.suppressNativeSpellcheck ?? fallback.suppressNativeSpellcheck
+    ),
+    fieldScope:
+      stored?.fieldScope !== undefined
+        ? sanitizeFieldScope(stored.fieldScope)
+        : fallback.fieldScope,
+    disabledDomains:
+      stored?.disabledDomains !== undefined
+        ? sanitizeDisabledDomains(stored.disabledDomains)
+        : [...fallback.disabledDomains],
+  };
+}
+
 export async function loadSettings(): Promise<ExtensionSettings> {
   const raw = await chrome.storage.sync.get(SETTINGS_KEY);
-  const stored = raw[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
-  return {
-    enabled: stored?.enabled ?? DEFAULT_SETTINGS.enabled,
-    engineProfile: stored?.engineProfile ?? DEFAULT_SETTINGS.engineProfile,
-    circumflexMode: stored?.circumflexMode ?? DEFAULT_SETTINGS.circumflexMode,
-    ignoreNonTurkish: stored?.ignoreNonTurkish ?? DEFAULT_SETTINGS.ignoreNonTurkish,
-    suppressNativeSpellcheck:
-      stored?.suppressNativeSpellcheck ?? DEFAULT_SETTINGS.suppressNativeSpellcheck,
-  };
+  return parseSettings(raw[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined);
 }
 
 export async function saveSettings(partial: Partial<ExtensionSettings>): Promise<ExtensionSettings> {
   const current = await loadSettings();
-  const updated: ExtensionSettings = { ...current, ...partial };
+  const updated = parseSettings(partial, current);
   await chrome.storage.sync.set({ [SETTINGS_KEY]: updated });
   return updated;
 }

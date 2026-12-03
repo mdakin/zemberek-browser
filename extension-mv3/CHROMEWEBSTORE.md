@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Zemberek Türkçe Yazım ve Düzeltme Asistanı
 
-> Last Updated: 2026-11-28
+> Last Updated: 2026-12-03
 
 ## Store Listing
 
@@ -21,6 +21,7 @@ Yabancı dil (İngilizce, Almanca vb.) algılama koruması: Türkçe olmayan cü
 Tarayıcının çakışan alt çizgilerini otomatik gizleyerek temiz ve tek katmanlı görünüm sunma
 Özel isim kesme işareti ve büyük/küçük harf uyumu denetimi
 Google Docs ve PDF metinleri için her yerden erişilebilen Yan Panel Yazım Stüdyosu ve biçimbilimsel çözümleyici
+Site bazında tek tıkla duraklatma, alan kapsamı seçimi ve şifre/kod/özel alanları otomatik dışlama koruması
 Kişisel özel sözlük desteği (eklediğiniz kelimeler Türkçe ekleriyle birlikte tanınır ve cihazlarınız arasında senkronize edilir)
 
 Nasıl Kullanılır:
@@ -42,20 +43,22 @@ Turkish
 
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `dist/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | ⬜ Not created | |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | |
+| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `extension-mv3/dist/icons/icon-128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-1-spellcheck.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-2-popup.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-3-sidepanel.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 | ✅ Ready | `assets/cws/cws-promo-small-440x280.png` |
 
 ## Permissions Justification
 
 | Permission | Type | Justification |
 |------------|------|---------------|
 | `offscreen` | permissions | Hosts a single shared background language-checking worker across open tabs so Turkish dictionary models are loaded only once without slowing down web pages. |
-| `storage` | permissions | Saves the user's custom Turkish dictionary words, selected checking mode, and scratchpad draft locally and across signed-in Chrome devices. |
+| `storage` | permissions | Saves the user's custom Turkish dictionary words, selected checking mode, per-site toggles, and scratchpad draft locally and across signed-in Chrome devices. |
 | `contextMenus` | permissions | Adds right-click menu actions allowing users to normalize or restore Turkish characters in selected text on any page. |
 | `activeTab` | permissions | Applies user-triggered right-click normalization/deasciification results to the active tab and refreshes editor underlines when settings change. |
 | `sidePanel` | permissions | Provides the persistent Zemberek Writing Studio side panel for checking and normalizing longer texts or clipboard content alongside Google Docs and PDFs. |
-| `http://*/*`, `https://*/*` | host_permissions | Injects non-destructive wavy spelling/grammar underlines and hover suggestion cards into editable text fields across websites where the user writes Turkish text. |
+| `http://*/*`, `https://*/*` | host_permissions | Injects non-destructive wavy spelling/grammar underlines and hover suggestion cards into editable prose fields (including iframe rich-text editors) across websites where the user writes Turkish text, while automatically skipping password, login, OTP, payment, and code fields. |
 
 ## Privacy & Data Use
 
@@ -72,6 +75,7 @@ Turkish
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.12 | 2026-12-03 | Added 2023–2026 TDK orthography & ghost-stem hygiene (`orthography.rs`), sensitive/code/JSON field eligibility hardening + `fieldScope` selector, per-site toggle (`Bu sitede aktif`) & disabled-domains list, iframe rich-text editor support (`all_frames` / `match_about_blank`), top-layer suggestion popover with `Yoksay` / `Sözlüğe Ekle` / `Tümünü Düzelt` + `850 ms` hover-bridge auto-hide, and subtle `1px` unbroken (`skip-ink: none`) wavy underlines across `<textarea>`, `<input>`, and `contenteditable`. | Draft |
 | 0.2.11 | 2026-11-28 | Added end-to-end input, worker, DOM, and storage guardrails: `96`-char per-token bounds for pathological blobs, chunked `100,000`-char Side Panel normalization/deasciification, chunked + selection-aware `10,000`-char (`1,500`-token paginated) Side Panel `Çözümle`, `40,000`/`25,000`-char live editor bounds with native `spellcheck` handover, `50,000`-char context-menu guard, debounced draft persistence without Wasm cache invalidation, and single-word custom dictionary validation. | Draft |
 | 0.2.10 | 2026-11-28 | Profiled and optimized the Rust/WebAssembly engine end-to-end (`1.6x–2.1x` faster paragraph proofreading & normalization, `0.50 ms` uncached 20-word check, `-51%` heap allocations, `-0.50 MiB` lower Studio Wasm linear memory, `4.50 MiB` Core Lite Wasm memory) and tightened extension CSP to `object-src 'none'`. | Draft |
 | 0.2.9 | 2026-11-28 | Synced `RootAttribute::Vulgar` guards across spellchecker, lattice deasciifier, and normalizer so vulgar words are never suggested or synthesized from ASCII input (e.g. `sikildi -> sıkıldı`), and preserved explicit Turkish diacritics during Side Panel morphological disambiguation (`zmbk_analyze_disambiguate`). | Draft |
