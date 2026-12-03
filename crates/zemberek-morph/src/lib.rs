@@ -10,6 +10,7 @@ pub mod dynamic;
 pub mod generator;
 pub mod lexicon;
 pub mod morphology;
+pub mod orthography;
 pub mod stem_matcher;
 pub mod unidentified;
 

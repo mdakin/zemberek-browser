@@ -388,6 +388,85 @@ const emojiPara =
     300,
     "zmbk_analyze_disambiguate must cap output cleanly at MAX_ANALYZE_TOKENS (300)"
   );
+
+  // 6b. 2023-2026 TDK orthography, Three-Tier circumflex, non-TDK Ext, ghost-collision & domain parity!
+  const checkWithMode = (txt, lite) => {
+    const outLen = exports.zmbk_check_paragraph(writeInput(exports, txt), lite ? 3 : 2);
+    const rawBytes = encoder.encode(txt);
+    return decodeIssues(exports, outLen).map((iss) => ({
+      ...iss,
+      raw: decoder.decode(rawBytes.subarray(iss.utf8Start, iss.utf8End)),
+    }));
+  };
+
+  for (const cleanSent of [
+    "Bu ismî ve cismî ve zatî bir ilahî hâletiruhiyedir, her halükârda tâbii ve hâki telkâri işlemeler halaskâr sayılır.",
+    "Bu ciddî karar adlîdir; usûl ve malûllük hükümleri lâkin selâm ve ahlâkî ilkelerle İslâma ve Kur'ân'a uygundur.",
+    "Şehitkamil'de, Kağıthane'de, Hakkari'de ve Elazığ'da hava açık.",
+    "Makina Mühendisleri Odası makinasına ve makinesine bakım yaptı.",
+    "Eskişehir'de çibörek yedik, yakantop oynadık, akçaarmut topladık, yörük çadırında sultanefendi ve ünvan konuştuk.",
+    "DeepSeek'te, AJet'le, OpenAI'ın, Anthropic'in, Claude'da, TOGG'un, TEKNOFEST'te ve Enpara'da yenilikler var.",
+    "Başvuruyu Türkiye.gov.tr'den, Enpara.com'dan ve odtu.edu.tr üzerinden yaptık.",
+    "Sözlükte fak, geçek, buru, baç ve uluşmak maddeleri yer alır.",
+  ]) {
+    assert.deepEqual(checkWithMode(cleanSent, false), [], `Unexpected Studio issue on: ${cleanSent}`);
+    assert.deepEqual(checkWithMode(cleanSent, true), [], `Unexpected Lite issue on: ${cleanSent}`);
+  }
+
+  assert.equal(
+    readOutStr(
+      exports,
+      exports.zmbk_normalize(
+        writeInput(exports, "Bu ismî bir ilahîdir ve ciddî makinasına TOGG ile DeepSeek eklendi.")
+      )
+    ),
+    "Bu ismî bir ilahîdir ve ciddî makinasına TOGG ile DeepSeek eklendi."
+  );
+
+  for (const [sent, bad, good, exactTop1] of [
+    ["Masada bir kitâp var.", "kitâp", "kitap", true],
+    ["Yarın eve gelîyor.", "gelîyor", "geliyor", true],
+    ["O hâla gelmedi.", "hâla", "hâlâ", false],
+    ["Tarihi elyazması bulundu.", "elyazması", "el yazması", true],
+    ["Kitabın önsözünde yazıyor.", "önsözünde", "ön sözünde", true],
+    ["Akşam karnıbahar pişirdik.", "karnıbahar", "karnabahar", true],
+    ["Ev için kaparo verdik.", "kaparo", "kapora", true],
+    ["Ağacın meyvasına baktı.", "meyvasına", "meyvesine", true],
+    ["Seyahat acentasında çalıştı.", "acentasında", "acentesinde", true],
+    ["Saç kurdelasına bayıldı.", "kurdelasına", "kurdelesine", true],
+    ["Sıcak çiğbörek yedik.", "çiğbörek", "çibörek", true],
+    ["Yurtdışında yaşıyor.", "Yurtdışında", "Yurt dışında", true],
+    ["Bunu biliyormusun acaba?", "biliyormusun", "biliyor musun", true],
+    ["Yarın bizimle uluşacaktı.", "uluşacaktı", "buluşacaktı", false],
+    ["Aradaki fakları gördük.", "fakları", "farkları", false],
+    ["Bunu geçekleştirmeyen kalmadı.", "geçekleştirmeyen", "gerçekleştirmeyen", true],
+    ["Bugün ISTANBUL çok kalabalık.", "ISTANBUL", "İSTANBUL", true],
+    ["TÜRKIYE büyümeye devam ediyor.", "TÜRKIYE", "TÜRKİYE", true],
+    ["Yarın Türkıye maçı var.", "Türkıye", "Türkiye", true],
+    ["Orada hıristiyan nüfus var.", "hıristiyan", "Hristiyan", true],
+  ]) {
+    for (const lite of [false, true]) {
+      const iss = checkWithMode(sent, lite);
+      const hit = iss.find((x) => x.raw === bad);
+      assert.ok(hit, `Expected '${bad}' caught in lite=${lite} on '${sent}'`);
+      if (exactTop1) {
+        assert.equal(hit.replacement, good, `Expected #1 '${good}' for '${bad}' in lite=${lite}`);
+      } else {
+        assert.ok(hit.suggestions.includes(good), `Expected '${good}' in suggestions for '${bad}'`);
+      }
+    }
+  }
+
+  assert.equal(
+    readOutStr(
+      exports,
+      exports.zmbk_deasciify(
+        writeInput(exports, "Hikaye, dukkan, mahkum, ciddi, reklam, klasik, siyasi."),
+        2
+      )
+    ),
+    "Hikâye, dükkân, mahkûm, ciddi, reklam, klasik, siyasi."
+  );
 }
 
 // 7. 20-word paragraph check latency + 100,000-sentence ZERO-LEAK stress test!

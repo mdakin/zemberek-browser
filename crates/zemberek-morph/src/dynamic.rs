@@ -24,20 +24,26 @@ pub struct DynamicDictItem {
 #[derive(Clone, Debug, Default)]
 pub struct DynamicStemTrie {
     base_item_id: u32,
+    builtin_item_count: usize,
+    removed_user_count: usize,
     items: Vec<DynamicDictItem>,
     stems: BTreeMap<String, Vec<PackedStemTarget>>,
     ascii_map: BTreeMap<String, Vec<String>>,
     max_stem_chars: usize,
+    first_byte_bits: [u64; 4],
 }
 
 impl DynamicStemTrie {
     pub fn new(static_item_count: u32) -> Self {
         Self {
             base_item_id: static_item_count,
+            builtin_item_count: 0,
+            removed_user_count: 0,
             items: Vec::new(),
             stems: BTreeMap::new(),
             ascii_map: BTreeMap::new(),
             max_stem_chars: 0,
+            first_byte_bits: [0; 4],
         }
     }
 
@@ -51,10 +57,75 @@ impl DynamicStemTrie {
         &self.stems
     }
 
+    /// Marks all currently registered items as immutable built-in overlay entries
+    /// so `clear_user_words` and `user_word_count` only track user-added words.
+    #[inline]
+    pub fn mark_current_as_builtin(&mut self) {
+        self.builtin_item_count = self.items.len();
+        self.removed_user_count = 0;
+    }
+
+    #[inline]
+    pub fn has_user_words(&self) -> bool {
+        self.user_word_count() > 0
+    }
+
+    #[inline]
+    pub fn user_word_count(&self) -> u32 {
+        self.items
+            .len()
+            .saturating_sub(self.builtin_item_count)
+            .saturating_sub(self.removed_user_count) as u32
+    }
+
     #[inline]
     pub fn get_item(&self, item_id: u32) -> Option<&DynamicDictItem> {
         let idx = item_id.checked_sub(self.base_item_id)? as usize;
         self.items.get(idx)
+    }
+
+    #[inline]
+    fn record_first_byte(&mut self, surf: &str) {
+        if let Some(&b) = surf.as_bytes().first() {
+            self.first_byte_bits[(b >> 6) as usize] |= 1u64 << (b & 63);
+        }
+    }
+
+    fn recompute_stem_metadata(&mut self) {
+        self.max_stem_chars = 0;
+        self.first_byte_bits = [0; 4];
+        for surf in self.stems.keys() {
+            let cl = surf.chars().count();
+            if cl > self.max_stem_chars {
+                self.max_stem_chars = cl;
+            }
+            if let Some(&b) = surf.as_bytes().first() {
+                self.first_byte_bits[(b >> 6) as usize] |= 1u64 << (b & 63);
+            }
+        }
+    }
+
+    /// Fast O(1) prefix check used by `RuleBasedAnalyzer` to stay on the zero-allocation
+    /// `use_compact_exact` fast path whenever `input` has no prefix in `DynamicStemTrie`.
+    #[inline]
+    pub(crate) fn has_exact_prefix(&self, input: &str) -> bool {
+        let Some(&b0) = input.as_bytes().first() else {
+            return false;
+        };
+        if (self.first_byte_bits[(b0 >> 6) as usize] & (1u64 << (b0 & 63))) == 0 {
+            return false;
+        }
+        let mut consumed_bytes = 0usize;
+        for (idx, ch) in input.chars().enumerate() {
+            if idx >= self.max_stem_chars {
+                break;
+            }
+            consumed_bytes += ch.len_utf8();
+            if self.stems.contains_key(&input[..consumed_bytes]) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Infers POS + `RootAttribute`s using `TurkishDictionaryLoader` rules and registers stem transitions.
@@ -92,6 +163,18 @@ impl DynamicStemTrie {
         extra_attrs: RootAttrMask,
         bridge: &EntryBridgeView<'_>,
     ) -> Option<u32> {
+        self.add_item_with_pronunciation(lemma, None, primary_pos, secondary_pos, extra_attrs, bridge)
+    }
+
+    pub fn add_item_with_pronunciation(
+        &mut self,
+        lemma: &str,
+        custom_pron: Option<&str>,
+        primary_pos: PrimaryPos,
+        secondary_pos: SecondaryPos,
+        extra_attrs: RootAttrMask,
+        bridge: &EntryBridgeView<'_>,
+    ) -> Option<u32> {
         if lemma.is_empty() {
             return None;
         }
@@ -103,16 +186,18 @@ impl DynamicStemTrie {
         } else {
             lemma
         };
-        let lowered = TurkishAlphabet::normalize_circumflex(&TurkishAlphabet::to_lower_tr(raw_stem));
-        let root: String = lowered
+        let lowered_with_circ: String = TurkishAlphabet::to_lower_tr(raw_stem)
             .chars()
             .filter(|&c| c != '-' && !TurkishAlphabet::is_apostrophe(c) && c != '.')
             .collect();
+        let root = TurkishAlphabet::normalize_circumflex(&lowered_with_circ);
         if root.is_empty() {
             return None;
         }
 
-        let pron = if secondary_pos == SecondaryPos::Abbreviation {
+        let pron = if let Some(cp) = custom_pron {
+            TurkishAlphabet::normalize_circumflex(&TurkishAlphabet::to_lower_tr(cp))
+        } else if secondary_pos == SecondaryPos::Abbreviation {
             PronunciationGuesser::guess_for_abbreviation(&root)
         } else if TurkishAlphabet::contains_vowel(&root) {
             PronunciationGuesser::replace_english_specific_chars(&root)
@@ -132,17 +217,25 @@ impl DynamicStemTrie {
             return None;
         }
 
+        let has_circ = lowered_with_circ != root;
         for (surf, mat_state) in transitions {
             let char_len = surf.chars().count();
             if char_len > self.max_stem_chars {
                 self.max_stem_chars = char_len;
             }
+            self.record_first_byte(&surf);
             let target = PackedStemTarget::new(item_id, mat_state, root_surface_id_of(&surf));
             if TurkishAlphabet::contains_ascii_related(&surf) {
                 let asc = TurkishAlphabet::to_ascii(&surf);
                 let vec = self.ascii_map.entry(asc).or_default();
                 if !vec.contains(&surf) {
                     vec.push(surf.clone());
+                }
+            }
+            if has_circ {
+                if let Some(circ_surf) = project_circumflex_to_stem(&lowered_with_circ, &surf) {
+                    self.record_first_byte(&circ_surf);
+                    self.stems.entry(circ_surf).or_default().push(target);
                 }
             }
             self.stems.entry(surf).or_default().push(target);
@@ -161,29 +254,69 @@ impl DynamicStemTrie {
     }
 
     pub fn clear(&mut self) {
+        self.builtin_item_count = 0;
+        self.removed_user_count = 0;
         self.items.clear();
         self.stems.clear();
         self.ascii_map.clear();
         self.max_stem_chars = 0;
+        self.first_byte_bits = [0; 4];
+    }
+
+    /// Clears only user-added words above `builtin_item_count`, preserving built-in lexicon items.
+    pub fn clear_user_words(&mut self) -> u32 {
+        let user_cnt = self.user_word_count();
+        if user_cnt == 0 && self.items.len() == self.builtin_item_count {
+            return 0;
+        }
+        let min_user_id = self.base_item_id + (self.builtin_item_count as u32);
+        self.items.truncate(self.builtin_item_count);
+        self.removed_user_count = 0;
+        self.stems.retain(|surf, list| {
+            list.retain(|t| t.item_id() < min_user_id);
+            if list.is_empty() && TurkishAlphabet::contains_ascii_related(surf) {
+                let asc = TurkishAlphabet::to_ascii(surf);
+                if let Some(asc_list) = self.ascii_map.get_mut(&asc) {
+                    asc_list.retain(|s| s != surf);
+                    if asc_list.is_empty() {
+                        self.ascii_map.remove(&asc);
+                    }
+                }
+            }
+            !list.is_empty()
+        });
+        self.recompute_stem_metadata();
+        user_cnt
     }
 
     pub fn remove_user_word(&mut self, word: &str) -> bool {
         let trimmed = word.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || !self.has_user_words() {
             return false;
         }
         let target_low = TurkishAlphabet::to_lower_tr(trimmed);
-        let ids: Vec<u32> = self
-            .items
+        let ids: Vec<u32> = self.items[self.builtin_item_count..]
             .iter()
             .filter(|it| TurkishAlphabet::to_lower_tr(&it.lemma) == target_low)
             .map(|it| it.item_id)
             .collect();
-        let mut any = false;
+        let mut removed_items = 0usize;
         for id in ids {
-            any |= self.remove_item(id);
+            if self.remove_item(id) {
+                removed_items += 1;
+            }
         }
-        any
+        if removed_items > 0 {
+            self.removed_user_count += removed_items;
+            if self.user_word_count() == 0 {
+                self.items.truncate(self.builtin_item_count);
+                self.removed_user_count = 0;
+            }
+            self.recompute_stem_metadata();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn remove_item(&mut self, item_id: u32) -> bool {
@@ -524,5 +657,39 @@ fn build_stem_transitions(
             (String::from(root), orig_mat),
             (mod_surf, mod_mat)
         ])
+    }
+}
+
+fn project_circumflex_to_stem(circ_stem_low: &str, plain_surf: &str) -> Option<String> {
+    let mut c_it = circ_stem_low.chars();
+    let mut s_it = plain_surf.chars();
+    let mut out = String::with_capacity(circ_stem_low.len());
+    let mut any_circ = false;
+    loop {
+        match (c_it.next(), s_it.next()) {
+            (Some(cc), Some(sc)) => {
+                let norm_cc = TurkishAlphabet::normalize_circumflex_char(cc);
+                if norm_cc == sc {
+                    if cc != sc {
+                        any_circ = true;
+                    }
+                    out.push(cc);
+                } else {
+                    out.push(sc);
+                }
+            }
+            (None, None) => break,
+            (_, Some(sc)) => {
+                out.push(sc);
+                out.extend(s_it);
+                break;
+            }
+            (Some(_), None) => break,
+        }
+    }
+    if any_circ && out != plain_surf {
+        Some(out)
+    } else {
+        None
     }
 }

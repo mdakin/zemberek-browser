@@ -1,0 +1,521 @@
+import assert from "node:assert/strict";
+import { evalInSession, waitForCondition } from "./cdp-harness.mjs";
+
+export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session, fixtureUrl) {
+  // 1. Popup UI & Custom Dictionary + Orthography/Vulgarity Parity
+  const { targetId: popupTarget } = await cdp.send("Target.createTarget", {
+    url: `chrome-extension://${extId}/popup.html`,
+  });
+  const { sessionId: popupSession } = await cdp.send("Target.attachToTarget", {
+    targetId: popupTarget,
+    flatten: true,
+  });
+  await cdp.send("Runtime.enable", {}, popupSession);
+
+  const popupUiCheck = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      popupSession,
+      `(() => {
+        if (document.readyState !== "complete") return null;
+        const normBtn = document.getElementById("btn-normalize");
+        const deascBtn = document.getElementById("btn-deasciify");
+        const copyBtn = document.getElementById("btn-copy");
+        const spBtn = document.getElementById("btn-open-sidepanel");
+        const setBtn = document.getElementById("btn-open-settings");
+        const cb = document.getElementById("toggle-enabled");
+        const lbl = cb?.closest("label");
+        if (!normBtn || !deascBtn || !copyBtn || !spBtn || !setBtn || !cb || !lbl) return null;
+        const cbRect = cb.getBoundingClientRect();
+        const lblRect = lbl.getBoundingClientRect();
+        const centerDeltaPx = Math.abs((cbRect.top + cbRect.height / 2) - (lblRect.top + lblRect.height / 2));
+        const normStyle = getComputedStyle(normBtn);
+        const deascStyle = getComputedStyle(deascBtn);
+        return {
+          hasRemovedControls:
+            !document.getElementById("profile-select") &&
+            !document.getElementById("circumflex-select") &&
+            !document.getElementById("dict-word-input"),
+          hasRemovedStats: !document.getElementById("worker-stats") && !document.body.textContent.includes("MiB"),
+          normText: normBtn.textContent.trim(),
+          deascText: deascBtn.textContent.trim(),
+          copyHasSvg: !!copyBtn.querySelector("svg"),
+          spHasSvg: !!spBtn.querySelector("svg"),
+          centerDeltaPx,
+          normBgSameAsDeasc: normStyle.backgroundColor === deascStyle.backgroundColor,
+          isPillButton: parseFloat(normStyle.borderTopLeftRadius) >= 999,
+          isMaterialSwitch: cb.getAttribute("role") === "switch",
+        };
+      })()`
+    );
+  }, 10000);
+  assert.equal(popupUiCheck.hasRemovedControls, true);
+  assert.equal(popupUiCheck.hasRemovedStats, true);
+  assert.equal(popupUiCheck.normText, "Düzelt");
+  assert.equal(popupUiCheck.deascText, "Deasciify");
+  assert.equal(popupUiCheck.copyHasSvg, true);
+  assert.equal(popupUiCheck.spHasSvg, true);
+  assert.equal(popupUiCheck.normBgSameAsDeasc, true);
+  assert.equal(popupUiCheck.isPillButton, true);
+  assert.equal(popupUiCheck.isMaterialSwitch, true);
+  assert.ok(popupUiCheck.centerDeltaPx <= 2.0, `Switch misaligned by ${popupUiCheck.centerDeltaPx}px`);
+
+  const dictResult = await evalInSession(
+    cdp,
+    popupSession,
+    `(async () => {
+      const res = await chrome.runtime.sendMessage({ type: "ADD_USER_WORD", word: "Gökbörü" });
+      const check = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "CHECK_PARAGRAPH", text: "Gökbörü'de toplantı hazır." }
+      });
+      const konrolStandalone = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "CHECK_PARAGRAPH", text: "konrol" }
+      });
+      const konrolSentNorm = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "NORMALIZE", text: "Hemen konrol yapalım." }
+      });
+      const sikAnalyze = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "ANALYZE", text: "elmanın suyunu sık. " }
+      });
+      const siktiAnalyze = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "ANALYZE", text: "elmanın suyunu sıktı." }
+      });
+      const sikNorm = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "NORMALIZE", text: "elmanin suyunu sik." }
+      });
+      const vulgarTyposCheck = await chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "CHECK_PARAGRAPH", text: "sikmk orosp pezevnk gotun tasak." }
+      });
+      return {
+        words: res.userWords,
+        issueCount: check.issues.length,
+        konrolRep: konrolStandalone.issues[0]?.replacement,
+        konrolSentNorm: konrolSentNorm.result,
+        sikTok: sikAnalyze.tokens?.find((t) => t.surface === "sık"),
+        siktiTok: siktiAnalyze.tokens?.find((t) => t.surface === "sıktı"),
+        sikNorm: sikNorm.result,
+        vulgarTypoSuggestions: (vulgarTyposCheck.issues || []).flatMap((i) => i.suggestions || []),
+      };
+    })()`
+  );
+  assert.ok(dictResult.words.includes("Gökbörü"));
+  assert.equal(dictResult.issueCount, 0);
+  assert.equal(dictResult.konrolRep, "kontrol");
+  assert.equal(dictResult.konrolSentNorm, "Hemen kontrol yapalım.");
+  assert.notEqual(dictResult.sikTok?.lemma, "sikmek");
+  assert.ok(!dictResult.sikTok?.analysis?.includes("sikmek"));
+  assert.equal(dictResult.siktiTok?.lemma, "sıkmak");
+  assert.equal(dictResult.siktiTok?.pos, "Verb");
+  assert.equal(dictResult.sikNorm, "elmanın suyunu sık.");
+  for (const banned of ["sikmek", "orospu", "pezevenk", "götün", "taşak"]) {
+    assert.ok(!dictResult.vulgarTypoSuggestions.map((s) => s.toLowerCase()).includes(banned));
+  }
+
+  // 2. Options UI + Live Settings Reconciliation (fieldScope & disabledDomains)
+  const { targetId: optTarget } = await cdp.send("Target.createTarget", {
+    url: `chrome-extension://${extId}/options.html`,
+  });
+  const { sessionId: optSession } = await cdp.send("Target.attachToTarget", {
+    targetId: optTarget,
+    flatten: true,
+  });
+  await cdp.send("Runtime.enable", {}, optSession);
+
+  const optionsLoaded = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      optSession,
+      `(() => {
+        const p = document.getElementById("opt-profile");
+        const fs = document.getElementById("opt-field-scope");
+        const c = document.getElementById("opt-circumflex");
+        const ig = document.getElementById("opt-ignore-non-tr");
+        const sup = document.getElementById("opt-suppress-native");
+        const dictIn = document.getElementById("dict-word-input");
+        const dictBtn = document.getElementById("btn-add-word");
+        const domIn = document.getElementById("domain-input");
+        const domBtn = document.getElementById("btn-add-domain");
+        const chips = document.getElementById("dict-chips");
+        if (!p || !fs || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
+        if (!chips.textContent.includes("Gökbörü")) return null;
+        return {
+          profile: p.value,
+          fieldScope: fs.value,
+          ignoreNonTr: ig.checked,
+          suppressNative: sup.checked,
+          hasRemovedContextTakeover: !document.getElementById("opt-takeover-contextmenu"),
+          hasCustomWordChip: chips.textContent.includes("Gökbörü"),
+          customDictWithoutYoksay: !chips.textContent.includes("Yarin"),
+        };
+      })()`
+    );
+  }, 10000);
+  assert.equal(optionsLoaded.profile, "studio");
+  assert.equal(optionsLoaded.fieldScope, "prose");
+  assert.equal(optionsLoaded.ignoreNonTr, true);
+  assert.equal(optionsLoaded.suppressNative, true);
+  assert.equal(optionsLoaded.hasRemovedContextTakeover, true);
+  assert.equal(optionsLoaded.hasCustomWordChip, true);
+  assert.equal(optionsLoaded.customDictWithoutYoksay, true);
+
+  await evalInSession(
+    cdp,
+    optSession,
+    `chrome.runtime.sendMessage({ type: "UPDATE_SETTINGS", settings: { fieldScope: "all-inputs" } })`
+  );
+  const allInputsScopeState = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const gen = document.getElementById("in-generic");
+        const cnt = Number(gen?.getAttribute("data-zmbk-issue-count") || -1);
+        if (cnt <= 0) return null;
+        return {
+          genericChecked: cnt > 0,
+          passwordToggleStillBlocked: document.getElementById("in-pass-eye")?.getAttribute("data-zmbk-issue-count") === null,
+          searchStillBlocked: document.getElementById("in-search")?.getAttribute("data-zmbk-issue-count") === null,
+          loginStillBlocked: document.getElementById("in-login")?.getAttribute("data-zmbk-issue-count") === null,
+        };
+      })()`
+    );
+  }, 8000);
+  assert.equal(allInputsScopeState.genericChecked, true);
+  assert.equal(allInputsScopeState.passwordToggleStillBlocked, true);
+  assert.equal(allInputsScopeState.searchStillBlocked, true);
+  assert.equal(allInputsScopeState.loginStillBlocked, true);
+
+  await evalInSession(
+    cdp,
+    optSession,
+    `chrome.runtime.sendMessage({ type: "UPDATE_SETTINGS", settings: { fieldScope: "prose", disabledDomains: ["127.0.0.1"] } })`
+  );
+  const pausedDomainState = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const ta = document.getElementById("ta-editor");
+        if (ta.getAttribute("data-zmbk-suppress-native") !== null) return null;
+        return {
+          taSpellcheckRestored: ta.spellcheck === true,
+          taIssueAttrRemoved: ta.getAttribute("data-zmbk-issue-count") === null,
+        };
+      })()`
+    );
+  }, 8000);
+  assert.equal(pausedDomainState.taSpellcheckRestored, true);
+  assert.equal(pausedDomainState.taIssueAttrRemoved, true);
+
+  await evalInSession(
+    cdp,
+    optSession,
+    `chrome.runtime.sendMessage({ type: "UPDATE_SETTINGS", settings: { disabledDomains: [] } })`
+  );
+  await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      tab1Session,
+      `Number(document.getElementById("ta-editor")?.getAttribute("data-zmbk-issue-count") || 0) > 0`
+    );
+  }, 8000);
+
+  const optionsInvalidDict = await evalInSession(
+    cdp,
+    optSession,
+    `(async () => {
+      const dictIn = document.getElementById("dict-word-input");
+      const dictBtn = document.getElementById("btn-add-word");
+      dictIn.value = "cok uzun birden fazla kelime";
+      dictBtn.click();
+      await new Promise((r) => setTimeout(r, 80));
+      return {
+        maxLength: dictIn.maxLength,
+        statusText: document.getElementById("opt-status")?.textContent || "",
+        chipsText: document.getElementById("dict-chips")?.textContent || "",
+      };
+    })()`
+  );
+  assert.equal(optionsInvalidDict.maxLength, 64);
+  assert.ok(optionsInvalidDict.statusText.includes("Geçersiz"));
+  assert.ok(!optionsInvalidDict.chipsText.includes("birden fazla"));
+
+  // 3. Side Panel UI, Stale Uygula Guard, Pagination, & Chunked 28k Normalize
+  const { targetId: spTarget } = await cdp.send("Target.createTarget", {
+    url: `chrome-extension://${extId}/sidepanel.html`,
+  });
+  const { sessionId: spSession } = await cdp.send("Target.attachToTarget", {
+    targetId: spTarget,
+    flatten: true,
+  });
+  await cdp.send("Runtime.enable", {}, spSession);
+  await cdp.send(
+    "Emulation.setDeviceMetricsOverride",
+    { width: 340, height: 720, deviceScaleFactor: 2, mobile: false },
+    spSession
+  );
+
+  const spInitialScroll = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      spSession,
+      `(() => {
+        if (document.readyState !== "complete") return null;
+        const ed = document.getElementById("sp-editor");
+        if (!ed) return null;
+        ed.value = "";
+        return {
+          scrollHeight: document.documentElement.scrollHeight,
+          clientHeight: document.documentElement.clientHeight,
+        };
+      })()`
+    );
+  }, 5000);
+  assert.ok(spInitialScroll.scrollHeight <= spInitialScroll.clientHeight);
+
+  const spResult = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      spSession,
+      `(async () => {
+        const ed = document.getElementById("sp-editor");
+        if (!ed) return null;
+        const noWasmBadge =
+          !document.body.textContent.includes("MiB") &&
+          !document.body.textContent.includes("Wasm") &&
+          !document.body.textContent.includes("Yazım Stüdyosu");
+        const normRect = document.getElementById("sp-btn-normalize").getBoundingClientRect();
+        const copyRect = document.getElementById("sp-btn-copy").getBoundingClientRect();
+        const clearRect = document.getElementById("sp-btn-clear").getBoundingClientRect();
+        const checkRect = document.getElementById("sp-btn-check").getBoundingClientRect();
+        const morphRect = document.getElementById("sp-btn-morph").getBoundingClientRect();
+        const copyClearSameRow =
+          Math.abs(copyRect.top - normRect.top) <= 2 &&
+          Math.abs(clearRect.top - normRect.top) <= 2;
+        const advancedSeparateRow =
+          checkRect.top >= normRect.bottom &&
+          Math.abs(checkRect.top - morphRect.top) <= 2;
+
+        // Verify stale Uygula offset guard: run Denetle, prepend text shifting offsets, click Uygula -> must NOT mis-splice!
+        ed.value = "kitablar guzel.";
+        document.getElementById("sp-btn-check").click();
+        while (document.getElementById("sp-btn-check").disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const applyBtn = document.querySelector("#sp-issues .issue-row button");
+        ed.value = "Önsöz: kitablar guzel.";
+        if (applyBtn) applyBtn.click();
+        while (document.getElementById("sp-btn-check").disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const staleGuardPreservedText = ed.value === "Önsöz: kitablar guzel.";
+
+        ed.value = "Slm bugun geliyomusun? yarin 14te gorusuruz.";
+        document.getElementById("sp-btn-normalize").click();
+        await new Promise((r) => setTimeout(r, 180));
+        if (!ed.value.includes("Selam")) return null;
+        const normVal = ed.value;
+
+        ed.value = "Sürdürülebilirliklerimizden ve farkındalıklarımızdan bahsediyoruz.";
+        document.getElementById("sp-btn-morph").click();
+        await new Promise((r) => setTimeout(r, 180));
+        const rows = [...document.querySelectorAll(".morph-row")];
+        if (rows.length < 3) return null;
+        const card = document.getElementById("sp-morph").parentElement;
+        const overflowPx = Math.max(
+          document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          card.scrollWidth - card.clientWidth,
+          ...rows.map((r) => r.scrollWidth - r.clientWidth)
+        );
+        const hasCopyAndClear = !!document.querySelector("#sp-btn-copy svg") && !!document.querySelector("#sp-btn-clear svg");
+        return {
+          noWasmBadge,
+          copyClearSameRow,
+          advancedSeparateRow,
+          staleGuardPreservedText,
+          normVal,
+          overflowPx,
+          hasCopyAndClear,
+        };
+      })()`
+    );
+  }, 10000);
+  assert.equal(spResult.noWasmBadge, true);
+  assert.equal(spResult.copyClearSameRow, true);
+  assert.equal(spResult.advancedSeparateRow, true);
+  assert.equal(spResult.staleGuardPreservedText, true, "Stale Uygula button must re-check instead of splicing shifted text");
+  assert.equal(spResult.normVal, "Selam bugün geliyor musun? Yarın 14'te görüşürüz.");
+  assert.equal(spResult.hasCopyAndClear, true);
+  assert.ok(spResult.overflowPx <= 0);
+
+  const abuseGuardChecks = await evalInSession(
+    cdp,
+    spSession,
+    `(async () => {
+      const ed = document.getElementById("sp-editor");
+      const maxLengthAttr = ed.maxLength;
+      const morphBtn = document.getElementById("sp-btn-morph");
+      const normBtn = document.getElementById("sp-btn-normalize");
+
+      ed.value = "Yarın sabah kütüphaneye gideceğim. ".repeat(128);
+      ed.setSelectionRange(0, 0);
+      morphBtn.click();
+      while (morphBtn.disabled) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const initialMorphRows = document.querySelectorAll(".morph-row").length;
+      const moreBtn = document.getElementById("sp-btn-morph-more");
+      const hadMoreBtn = !!moreBtn;
+      if (moreBtn) moreBtn.click();
+      const expandedMorphRows = document.querySelectorAll(".morph-row").length;
+
+      ed.value = "Yarın kütüphaneye gideceğim. ".repeat(430);
+      ed.setSelectionRange(0, 0);
+      morphBtn.click();
+      await new Promise((r) => setTimeout(r, 50));
+      const morphOversizeMsg = document.getElementById("sp-morph").textContent || "";
+      const morphOversizeStatus = document.getElementById("sp-status").textContent || "";
+
+      ed.setSelectionRange(0, 28);
+      morphBtn.click();
+      while (morphBtn.disabled) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const selectedMorphRows = document.querySelectorAll(".morph-row").length;
+      const selectedMorphStatus = document.getElementById("sp-status").textContent || "";
+
+      ed.value = "Slm bugun geliyomusun? yarin 14te gorusuruz.\\n".repeat(620);
+      ed.setSelectionRange(0, 0);
+      normBtn.click();
+      while (normBtn.disabled) {
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      const chunkedNormOk = ed.value.startsWith(
+        "Selam bugün geliyor musun? Yarın 14'te görüşürüz."
+      );
+
+      ed.value = "kitablar ".repeat(12000);
+      normBtn.click();
+      await new Promise((r) => setTimeout(r, 50));
+      const normOversizeStatus = document.getElementById("sp-status").textContent || "";
+
+      document.getElementById("sp-btn-clear").click();
+      return {
+        maxLengthAttr,
+        initialMorphRows,
+        hadMoreBtn,
+        expandedMorphRows,
+        morphOversizeMsg,
+        morphOversizeStatus,
+        selectedMorphRows,
+        selectedMorphStatus,
+        chunkedNormOk,
+        normOversizeStatus,
+      };
+    })()`
+  );
+  assert.equal(abuseGuardChecks.maxLengthAttr, 100000);
+  assert.equal(abuseGuardChecks.initialMorphRows, 300);
+  assert.equal(abuseGuardChecks.hadMoreBtn, true);
+  assert.ok(abuseGuardChecks.expandedMorphRows > 300);
+  assert.ok(abuseGuardChecks.morphOversizeMsg.includes("10.000"));
+  assert.ok(abuseGuardChecks.morphOversizeStatus.includes("10.000"));
+  assert.equal(abuseGuardChecks.selectedMorphRows, 4);
+  assert.ok(abuseGuardChecks.selectedMorphStatus.includes("Seçim:"));
+  assert.equal(abuseGuardChecks.chunkedNormOk, true);
+  assert.ok(abuseGuardChecks.normOversizeStatus.includes("100.000"));
+
+  // 4. 10 Concurrent Tabs + Singleton Offscreen Worker + BFCache + < 1.5 ms Warm Port IPC RTT
+  const extraTabTargets = [];
+  for (let t = 0; t < 9; t++) {
+    const { targetId } = await cdp.send("Target.createTarget", {
+      url: `${fixtureUrl}?tab=${t + 2}`,
+    });
+    extraTabTargets.push(targetId);
+  }
+
+  const multiTabStats = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      popupSession,
+      `(async () => {
+        const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+        const state = await chrome.runtime.sendMessage({ type: "GET_STATE" });
+        if (!state?.stats || state.stats.activePortCount < 10) return null;
+        return {
+          offscreenCount: contexts.length,
+          activePortCount: state.stats.activePortCount,
+          wasmMemoryBytes: state.stats.wasmMemoryBytes,
+        };
+      })()`
+    );
+  }, 20000);
+
+  assert.equal(multiTabStats.offscreenCount, 1);
+  assert.ok(multiTabStats.activePortCount >= 10);
+
+  const { targetInfos: allTargetsNow } = await cdp.send("Target.getTargets");
+  const offscreenTarget = allTargetsNow.find((t) => t.url.endsWith("/offscreen.html"));
+  if (offscreenTarget) {
+    const { sessionId: offSession } = await cdp.send("Target.attachToTarget", {
+      targetId: offscreenTarget.targetId,
+      flatten: true,
+    });
+    await cdp.send("Log.enable", {}, offSession);
+    await cdp.send("Runtime.enable", {}, offSession);
+  }
+  const { sessionId: bfTabSession } = await cdp.send("Target.attachToTarget", {
+    targetId: extraTabTargets[0],
+    flatten: true,
+  });
+  await cdp.send("Page.navigate", { url: "about:blank" }, bfTabSession);
+  await new Promise((r) => setTimeout(r, 250));
+
+  const warmPortRttMs = await evalInSession(
+    cdp,
+    popupSession,
+    `(async () => {
+      const port = chrome.runtime.connect({ name: "zmbk-check" });
+      const sample = "Türkiye genelinde hava sıcaklıkları mevsim normallerinin üzerinde seyrederken hafta sonu yağış bekleniyor.";
+      const sendOnce = (reqId) =>
+        new Promise((resolve) => {
+          const onMsg = (msg) => {
+            if (msg.reqId === reqId) {
+              port.onMessage.removeListener(onMsg);
+              resolve(msg);
+            }
+          };
+          port.onMessage.addListener(onMsg);
+          port.postMessage({
+            type: "CHECK_PARAGRAPH",
+            reqId,
+            paragraphHash: 12345,
+            text: sample,
+          });
+        });
+      await sendOnce(1);
+      const rounds = 40;
+      const t0 = performance.now();
+      for (let i = 0; i < rounds; i++) {
+        await sendOnce(100 + i);
+      }
+      const avgMs = (performance.now() - t0) / rounds;
+      port.disconnect();
+      return avgMs;
+    })()`
+  );
+
+  assert.ok(
+    warmPortRttMs < 1.5,
+    `Warm Port IPC RTT (${warmPortRttMs.toFixed(3)} ms) exceeded 1.5 ms gate!`
+  );
+
+  return { multiTabStats, warmPortRttMs };
+}

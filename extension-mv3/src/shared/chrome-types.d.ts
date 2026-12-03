@@ -89,7 +89,11 @@ declare namespace chrome {
       title?: string;
     }
     function query(queryInfo: { active?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
-    function sendMessage<T = any>(tabId: number, message: unknown): Promise<T>;
+    function sendMessage<T = any>(
+      tabId: number,
+      message: unknown,
+      options?: { frameId?: number }
+    ): Promise<T>;
   }
 
   namespace sidePanel {
@@ -102,6 +106,7 @@ declare namespace chrome {
       menuItemId: string | number;
       selectionText?: string;
       editable: boolean;
+      frameId?: number;
     }
     function create(
       createProperties: {
@@ -124,4 +129,9 @@ declare namespace chrome {
     }
     function detectLanguage(text: string): Promise<LanguageDetectionResult>;
   }
+}
+
+declare module "*.css" {
+  const cssText: string;
+  export default cssText;
 }

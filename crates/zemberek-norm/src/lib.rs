@@ -122,6 +122,11 @@ impl<'a> SpanLatticePerceptronNormalizer<'a> {
         })
     }
 
+    #[inline]
+    pub fn set_modern_orthography(&mut self, enabled: bool) {
+        self.generator.spell_checker.set_modern_orthography(enabled);
+    }
+
     pub fn rebuild_dynamic_caches(&mut self, dynamic: Option<&DynamicStemTrie>) {
         self.generator.rebuild_dynamic_caches(dynamic);
     }

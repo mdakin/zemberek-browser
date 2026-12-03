@@ -4,103 +4,13 @@
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
     <title>Zemberek Ayarları</title>
+    <link rel="stylesheet" href="ui-common.css" />
     <style>
-      :root {
-        color-scheme: light dark;
-        --md-surface-light: #ffffff;
-        --md-surface-dark: #1f1f1f;
-        --md-surface-low-light: #f8fafd;
-        --md-surface-low-dark: #28292a;
-        --md-surface-high-light: #dde3ea;
-        --md-surface-high-dark: #37393b;
-        --md-on-surface-light: #1f1f1f;
-        --md-on-surface-dark: #e3e3e3;
-        --md-on-surface-variant-light: #444746;
-        --md-on-surface-variant-dark: #c4c7c5;
-        --md-primary-light: #0b57d0;
-        --md-primary-dark: #a8c7fa;
-        --md-on-primary-light: #ffffff;
-        --md-on-primary-dark: #062e6f;
-        --md-primary-container-light: #d3e3fd;
-        --md-primary-container-dark: #0842a0;
-        --md-on-primary-container-light: #041e49;
-        --md-on-primary-container-dark: #d3e3fd;
-        --md-outline-light: #747775;
-        --md-outline-dark: #8e918f;
-        --md-outline-variant-light: #c4c7c5;
-        --md-outline-variant-dark: #444746;
-        --md-hover-primary-light: rgba(11, 87, 208, 0.08);
-        --md-hover-primary-dark: rgba(168, 199, 250, 0.10);
-        --md-active-primary-light: rgba(11, 87, 208, 0.14);
-        --md-active-primary-dark: rgba(168, 199, 250, 0.16);
-        --md-hover-neutral-light: rgba(31, 31, 31, 0.08);
-        --md-hover-neutral-dark: rgba(227, 227, 227, 0.08);
-
-        --md-surface: var(--md-surface-light);
-        --md-surface-low: var(--md-surface-low-light);
-        --md-surface-high: var(--md-surface-high-light);
-        --md-on-surface: var(--md-on-surface-light);
-        --md-on-surface-variant: var(--md-on-surface-variant-light);
-        --md-primary: var(--md-primary-light);
-        --md-on-primary: var(--md-on-primary-light);
-        --md-primary-container: var(--md-primary-container-light);
-        --md-on-primary-container: var(--md-on-primary-container-light);
-        --md-outline: var(--md-outline-light);
-        --md-outline-variant: var(--md-outline-variant-light);
-        --md-hover-primary: var(--md-hover-primary-light);
-        --md-active-primary: var(--md-active-primary-light);
-        --md-hover-neutral: var(--md-hover-neutral-light);
-      }
-
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --md-surface: var(--md-surface-dark);
-          --md-surface-low: var(--md-surface-low-dark);
-          --md-surface-high: var(--md-surface-high-dark);
-          --md-on-surface: var(--md-on-surface-dark);
-          --md-on-surface-variant: var(--md-on-surface-variant-dark);
-          --md-primary: var(--md-primary-dark);
-          --md-on-primary: var(--md-on-primary-dark);
-          --md-primary-container: var(--md-primary-container-dark);
-          --md-on-primary-container: var(--md-on-primary-container-dark);
-          --md-outline: var(--md-outline-dark);
-          --md-outline-variant: var(--md-outline-variant-dark);
-          --md-hover-primary: var(--md-hover-primary-dark);
-          --md-active-primary: var(--md-active-primary-dark);
-          --md-hover-neutral: var(--md-hover-neutral-dark);
-        }
-      }
-
-      @supports (color: light-dark(white, black)) {
-        :root {
-          --md-surface: light-dark(var(--md-surface-light), var(--md-surface-dark));
-          --md-surface-low: light-dark(var(--md-surface-low-light), var(--md-surface-low-dark));
-          --md-surface-high: light-dark(var(--md-surface-high-light), var(--md-surface-high-dark));
-          --md-on-surface: light-dark(var(--md-on-surface-light), var(--md-on-surface-dark));
-          --md-on-surface-variant: light-dark(var(--md-on-surface-variant-light), var(--md-on-surface-variant-dark));
-          --md-primary: light-dark(var(--md-primary-light), var(--md-primary-dark));
-          --md-on-primary: light-dark(var(--md-on-primary-light), var(--md-on-primary-dark));
-          --md-primary-container: light-dark(var(--md-primary-container-light), var(--md-primary-container-dark));
-          --md-on-primary-container: light-dark(var(--md-on-primary-container-light), var(--md-on-primary-container-dark));
-          --md-outline: light-dark(var(--md-outline-light), var(--md-outline-dark));
-          --md-outline-variant: light-dark(var(--md-outline-variant-light), var(--md-outline-variant-dark));
-          --md-hover-primary: light-dark(var(--md-hover-primary-light), var(--md-hover-primary-dark));
-          --md-active-primary: light-dark(var(--md-active-primary-light), var(--md-active-primary-dark));
-          --md-hover-neutral: light-dark(var(--md-hover-neutral-light), var(--md-hover-neutral-dark));
-        }
-      }
-
       body {
-        margin: 0;
         padding: 18px 20px;
         min-width: 400px;
         max-width: 560px;
-        background: var(--md-surface);
-        color: var(--md-on-surface);
-        font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
         font-size: 13.5px;
-        line-height: 1.45;
-        box-sizing: border-box;
       }
 
       h1 {
@@ -159,65 +69,16 @@
 
       select,
       input[type="text"] {
-        background-color: var(--md-surface);
-        color: var(--md-on-surface);
-        border: 1px solid var(--md-outline);
         border-radius: 8px;
         padding: 8px 12px;
         min-block-size: 38px;
-        font-family: inherit;
         font-size: 13px;
-        box-sizing: border-box;
-        transition: border-color 120ms ease;
-      }
-
-      input[type="text"]::placeholder {
-        color: var(--md-on-surface-variant);
-        opacity: 0.8;
-      }
-
-      select:hover,
-      input[type="text"]:hover {
-        border-color: var(--md-on-surface);
-      }
-
-      select:focus-visible,
-      input[type="text"]:focus-visible {
-        border-color: var(--md-primary);
-        outline: 2px solid var(--md-primary);
-        outline-offset: -1px;
       }
 
       button {
-        appearance: none;
-        border: 1px solid var(--md-outline);
         background: var(--md-surface);
-        color: var(--md-primary);
-        border-radius: 9999px;
         padding: 0 16px;
         min-block-size: 38px;
-        font-family: inherit;
-        font-size: 13px;
-        font-weight: 500;
-        letter-spacing: 0.01em;
-        cursor: pointer;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: background-color 120ms ease;
-      }
-
-      button:hover {
-        background: var(--md-hover-primary);
-      }
-
-      button:active {
-        background: var(--md-active-primary);
-      }
-
-      button:focus-visible {
-        outline: 2px solid var(--md-primary);
-        outline-offset: 2px;
       }
 
       .dict-input-row {
@@ -297,49 +158,11 @@
       }
 
       .md-switch {
-        appearance: none;
-        position: relative;
-        inline-size: 42px;
-        block-size: 24px;
-        margin: 0;
-        border-radius: 9999px;
-        background: var(--md-surface-high);
-        border: 2px solid var(--md-outline);
-        box-sizing: border-box;
-        cursor: pointer;
-        flex: none;
-        transition: background-color 140ms ease, border-color 140ms ease;
-      }
-
-      .md-switch::before {
-        content: "";
-        position: absolute;
-        inset-block-start: 50%;
-        inset-inline-start: 3px;
-        inline-size: 14px;
-        block-size: 14px;
-        border-radius: 9999px;
-        background: var(--md-outline);
-        transform: translateY(-50%);
-        transition: transform 140ms ease, inline-size 140ms ease, block-size 140ms ease, background-color 140ms ease;
-      }
-
-      .md-switch:checked {
-        background: var(--md-primary);
-        border-color: var(--md-primary);
-      }
-
-      .md-switch:checked::before {
-        inline-size: 18px;
-        block-size: 18px;
-        inset-inline-start: 2px;
-        transform: translate(16px, -50%);
-        background: var(--md-on-primary);
-      }
-
-      .md-switch:focus-visible {
-        outline: 2px solid var(--md-primary);
-        outline-offset: 2px;
+        --switch-w: 42px;
+        --switch-h: 24px;
+        --thumb-off: 14px;
+        --thumb-on: 18px;
+        --thumb-shift: 16px;
       }
 
       .saved-status {
@@ -347,33 +170,6 @@
         font-size: 12px;
         color: var(--md-primary);
         font-weight: 500;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        select,
-        input[type="text"],
-        button,
-        .md-switch,
-        .md-switch::before {
-          transition: none;
-        }
-      }
-
-      @media (forced-colors: active) {
-        .md-switch {
-          border-color: ButtonText;
-          background: Canvas;
-        }
-        .md-switch::before {
-          background: ButtonText;
-        }
-        .md-switch:checked {
-          background: Highlight;
-          border-color: Highlight;
-        }
-        .md-switch:checked::before {
-          background: HighlightText;
-        }
       }
     </style>
   </head>
@@ -386,21 +182,31 @@
     <div class="group">
       <div class="field">
         <label class="field-label" for="opt-profile">Motor Modu</label>
-        <select id="opt-profile">
+        <select id="opt-profile" aria-describedby="hint-profile">
           <option value="studio">Studio (Bağlamsal Tam Düzeltme)</option>
           <option value="lite">Core Lite (Hızlı Yazım Denetimi)</option>
         </select>
-        <span class="field-hint">Studio modu ek ayırma/birleştirme ve cümle içi bağlam modelini kullanır.</span>
+        <span id="hint-profile" class="field-hint">Studio modu ek ayırma/birleştirme ve cümle içi bağlam modelini kullanır.</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="opt-field-scope">Denetlenecek Metin Alanları</label>
+        <select id="opt-field-scope" aria-describedby="hint-field-scope">
+          <option value="prose">Çok Satırlı Yazılar ve Konu/Başlık Satırları (Önerilen)</option>
+          <option value="all-inputs">Tüm Uygun Metin Kutuları (Şifre ve Özel Alanlar Hariç)</option>
+          <option value="manual">Yalnız Sağ Tık ve Yan Panel (Otomatik Alt Çizgi Yok)</option>
+        </select>
+        <span id="hint-field-scope" class="field-hint">Şifre, e-posta, telefon, arama, doğrulama kodu ve kod editörleri her zaman otomatik dışlanır.</span>
       </div>
 
       <div class="field">
         <label class="field-label" for="opt-circumflex">Şapkalı Harf (â / î / û)</label>
-        <select id="opt-circumflex">
+        <select id="opt-circumflex" aria-describedby="hint-circumflex">
           <option value="disambiguation">Yalnız Anlam Ayırıcı (hala → hâlâ, kar → kâr)</option>
           <option value="none">Ekleme</option>
           <option value="full">Tam TDK</option>
         </select>
-        <span class="field-hint">Deasciify işlemi sırasında düzeltme işareti tercihini belirler.</span>
+        <span id="hint-circumflex" class="field-hint">Deasciify işlemi sırasında düzeltme işareti tercihini belirler.</span>
       </div>
     </div>
 
@@ -419,12 +225,24 @@
     <div class="group">
       <div class="field">
         <label class="field-label" for="dict-word-input">Özel Sözlük</label>
-        <span class="field-hint">Eklediğiniz özel isim ve terimler tüm Türkçe çekim ekleriyle birlikte tanınır.</span>
+        <span id="hint-dict" class="field-hint">Eklediğiniz özel isim ve terimler tüm Türkçe çekim ekleriyle birlikte tanınır.</span>
         <div class="dict-input-row">
-          <input id="dict-word-input" type="text" maxlength="64" placeholder="Örn: Gökbörü, kankitap…" />
+          <input id="dict-word-input" type="text" maxlength="64" aria-describedby="hint-dict" placeholder="Örn: Gökbörü, kankitap…" />
           <button id="btn-add-word" type="button">Ekle</button>
         </div>
         <div id="dict-chips" class="dict-chips"></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="field">
+        <label class="field-label" for="domain-input">Devre Dışı Siteler</label>
+        <span id="hint-domains" class="field-hint">Sayfa içi otomatik yazım denetiminin duraklatılacağı alan adları.</span>
+        <div class="dict-input-row">
+          <input id="domain-input" type="text" maxlength="128" aria-describedby="hint-domains" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Örn: github.com, localhost…" />
+          <button id="btn-add-domain" type="button">Ekle</button>
+        </div>
+        <div id="domain-chips" class="dict-chips"></div>
       </div>
     </div>
 

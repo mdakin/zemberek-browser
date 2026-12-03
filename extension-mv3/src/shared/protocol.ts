@@ -5,6 +5,7 @@ import type {
 } from "../wasm/zemberek-client";
 
 export type EngineProfile = "studio" | "lite";
+export type FieldScope = "prose" | "all-inputs" | "manual";
 
 export interface ExtensionSettings {
   enabled: boolean;
@@ -12,6 +13,8 @@ export interface ExtensionSettings {
   circumflexMode: CircumflexOption;
   ignoreNonTurkish: boolean;
   suppressNativeSpellcheck: boolean;
+  fieldScope: FieldScope;
+  disabledDomains: string[];
 }
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -20,6 +23,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   circumflexMode: "disambiguation",
   ignoreNonTurkish: true,
   suppressNativeSpellcheck: true,
+  fieldScope: "prose",
+  disabledDomains: [],
 };
 
 export const CHECK_PORT_NAME = "zmbk-check";
@@ -41,6 +46,11 @@ export const LIMITS = {
   CONTEXT_MENU_MAX_CHARS: 50_000,
   CUSTOM_WORD_MAX_CHARS: 64,
   CUSTOM_DICT_MAX_WORDS: 10_000,
+  DISABLED_DOMAINS_MAX: 150,
+  DOMAIN_MAX_CHARS: 128,
+  MIN_INPUT_WIDTH_PX: 160,
+  MIN_EDITOR_WIDTH_PX: 120,
+  MIN_EDITOR_HEIGHT_PX: 16,
   WORKER_MAX_TEXT_CHARS: 100_000,
   WORKER_CHUNK_MAX_CHARS: 10_000,
   WORKER_ANALYZE_CHUNK_MAX_CHARS: 1_200,

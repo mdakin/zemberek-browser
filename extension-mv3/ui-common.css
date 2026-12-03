@@ -1,0 +1,336 @@
+:root {
+  color-scheme: light dark;
+  --md-surface-light: #ffffff;
+  --md-surface-dark: #1f1f1f;
+  --md-surface-low-light: #f8fafd;
+  --md-surface-low-dark: #28292a;
+  --md-surface-high-light: #dde3ea;
+  --md-surface-high-dark: #37393b;
+  --md-surface-container-light: #f0f4f9;
+  --md-surface-container-dark: #2d2f31;
+  --md-on-surface-light: #1f1f1f;
+  --md-on-surface-dark: #e3e3e3;
+  --md-on-surface-variant-light: #444746;
+  --md-on-surface-variant-dark: #c4c7c5;
+  --md-primary-light: #0b57d0;
+  --md-primary-dark: #a8c7fa;
+  --md-on-primary-light: #ffffff;
+  --md-on-primary-dark: #062e6f;
+  --md-primary-container-light: #d3e3fd;
+  --md-primary-container-dark: #0842a0;
+  --md-on-primary-container-light: #041e49;
+  --md-on-primary-container-dark: #d3e3fd;
+  --md-outline-light: #747775;
+  --md-outline-dark: #8e918f;
+  --md-outline-variant-light: #c4c7c5;
+  --md-outline-variant-dark: #444746;
+  --md-inverse-surface-light: #303030;
+  --md-inverse-surface-dark: #e3e3e3;
+  --md-inverse-on-surface-light: #f2f2f2;
+  --md-inverse-on-surface-dark: #1f1f1f;
+  --md-hover-primary-light: rgba(11, 87, 208, 0.08);
+  --md-hover-primary-dark: rgba(168, 199, 250, 0.10);
+  --md-active-primary-light: rgba(11, 87, 208, 0.14);
+  --md-active-primary-dark: rgba(168, 199, 250, 0.16);
+  --md-hover-neutral-light: rgba(31, 31, 31, 0.08);
+  --md-hover-neutral-dark: rgba(227, 227, 227, 0.08);
+
+  --md-surface: var(--md-surface-light);
+  --md-surface-low: var(--md-surface-low-light);
+  --md-surface-high: var(--md-surface-high-light);
+  --md-surface-container: var(--md-surface-container-light);
+  --md-on-surface: var(--md-on-surface-light);
+  --md-on-surface-variant: var(--md-on-surface-variant-light);
+  --md-primary: var(--md-primary-light);
+  --md-on-primary: var(--md-on-primary-light);
+  --md-primary-container: var(--md-primary-container-light);
+  --md-on-primary-container: var(--md-on-primary-container-light);
+  --md-outline: var(--md-outline-light);
+  --md-outline-variant: var(--md-outline-variant-light);
+  --md-inverse-surface: var(--md-inverse-surface-light);
+  --md-inverse-on-surface: var(--md-inverse-on-surface-light);
+  --md-hover-primary: var(--md-hover-primary-light);
+  --md-active-primary: var(--md-active-primary-light);
+  --md-hover-neutral: var(--md-hover-neutral-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-surface: var(--md-surface-dark);
+    --md-surface-low: var(--md-surface-low-dark);
+    --md-surface-high: var(--md-surface-high-dark);
+    --md-surface-container: var(--md-surface-container-dark);
+    --md-on-surface: var(--md-on-surface-dark);
+    --md-on-surface-variant: var(--md-on-surface-variant-dark);
+    --md-primary: var(--md-primary-dark);
+    --md-on-primary: var(--md-on-primary-dark);
+    --md-primary-container: var(--md-primary-container-dark);
+    --md-on-primary-container: var(--md-on-primary-container-dark);
+    --md-outline: var(--md-outline-dark);
+    --md-outline-variant: var(--md-outline-variant-dark);
+    --md-inverse-surface: var(--md-inverse-surface-dark);
+    --md-inverse-on-surface: var(--md-inverse-on-surface-dark);
+    --md-hover-primary: var(--md-hover-primary-dark);
+    --md-active-primary: var(--md-active-primary-dark);
+    --md-hover-neutral: var(--md-hover-neutral-dark);
+  }
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --md-surface: light-dark(var(--md-surface-light), var(--md-surface-dark));
+    --md-surface-low: light-dark(var(--md-surface-low-light), var(--md-surface-low-dark));
+    --md-surface-high: light-dark(var(--md-surface-high-light), var(--md-surface-high-dark));
+    --md-surface-container: light-dark(var(--md-surface-container-light), var(--md-surface-container-dark));
+    --md-on-surface: light-dark(var(--md-on-surface-light), var(--md-on-surface-dark));
+    --md-on-surface-variant: light-dark(var(--md-on-surface-variant-light), var(--md-on-surface-variant-dark));
+    --md-primary: light-dark(var(--md-primary-light), var(--md-primary-dark));
+    --md-on-primary: light-dark(var(--md-on-primary-light), var(--md-on-primary-dark));
+    --md-primary-container: light-dark(var(--md-primary-container-light), var(--md-primary-container-dark));
+    --md-on-primary-container: light-dark(var(--md-on-primary-container-light), var(--md-on-primary-container-dark));
+    --md-outline: light-dark(var(--md-outline-light), var(--md-outline-dark));
+    --md-outline-variant: light-dark(var(--md-outline-variant-light), var(--md-outline-variant-dark));
+    --md-inverse-surface: light-dark(var(--md-inverse-surface-light), var(--md-inverse-surface-dark));
+    --md-inverse-on-surface: light-dark(var(--md-inverse-on-surface-light), var(--md-inverse-on-surface-dark));
+    --md-hover-primary: light-dark(var(--md-hover-primary-light), var(--md-hover-primary-dark));
+    --md-active-primary: light-dark(var(--md-active-primary-light), var(--md-active-primary-dark));
+    --md-hover-neutral: light-dark(var(--md-hover-neutral-light), var(--md-hover-neutral-dark));
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+textarea,
+select,
+input[type="text"] {
+  background-color: var(--md-surface);
+  color: var(--md-on-surface);
+  border: 1px solid var(--md-outline);
+  font-family: inherit;
+  box-sizing: border-box;
+  transition: border-color 120ms ease;
+}
+
+textarea::placeholder,
+input[type="text"]::placeholder {
+  color: var(--md-on-surface-variant);
+  opacity: 0.8;
+}
+
+textarea:hover,
+select:hover,
+input[type="text"]:hover {
+  border-color: var(--md-on-surface);
+}
+
+textarea:focus-visible,
+select:focus-visible,
+input[type="text"]:focus-visible {
+  border-color: var(--md-primary);
+  outline: 2px solid var(--md-primary);
+  outline-offset: -1px;
+}
+
+button {
+  appearance: none;
+  border: 1px solid var(--md-outline);
+  background: transparent;
+  color: var(--md-primary);
+  border-radius: 9999px;
+  padding: 0 14px;
+  min-block-size: 34px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+button:hover {
+  background: var(--md-hover-primary);
+}
+
+button:active {
+  background: var(--md-active-primary);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+}
+
+.icon-btn {
+  padding: 0;
+  inline-size: 34px;
+  min-inline-size: 34px;
+  min-block-size: 34px;
+  border-color: var(--md-outline-variant);
+  color: var(--md-on-surface-variant);
+  flex: none;
+}
+
+.icon-btn:hover {
+  background: var(--md-hover-neutral);
+  color: var(--md-on-surface);
+}
+
+.icon-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--md-on-surface-variant);
+}
+
+.icon-btn.ghost:hover {
+  background: var(--md-hover-neutral);
+  border-color: transparent;
+  color: var(--md-on-surface);
+}
+
+.icon-svg {
+  pointer-events: none;
+  flex: none;
+}
+
+.copy-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.copy-btn .icon-check {
+  display: none;
+}
+
+.copy-btn[data-copied] {
+  border-color: var(--md-primary);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.copy-btn[data-copied] .icon-copy {
+  display: none;
+}
+
+.copy-btn[data-copied] .icon-check {
+  display: block;
+}
+
+.copy-tip {
+  position: absolute;
+  inset-block-end: calc(100% + 6px);
+  inset-inline-end: 0;
+  background: var(--md-inverse-surface);
+  color: var(--md-inverse-on-surface);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.copy-btn[data-copied] + .copy-tip,
+.copy-btn[data-failed] + .copy-tip {
+  opacity: 1;
+}
+
+.md-switch {
+  --switch-w: 38px;
+  --switch-h: 22px;
+  --thumb-off: 12px;
+  --thumb-on: 16px;
+  --thumb-shift: 14px;
+  appearance: none;
+  position: relative;
+  inline-size: var(--switch-w);
+  block-size: var(--switch-h);
+  margin: 0;
+  border-radius: 9999px;
+  background: var(--md-surface-high);
+  border: 2px solid var(--md-outline);
+  box-sizing: border-box;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.md-switch::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 3px;
+  inline-size: var(--thumb-off);
+  block-size: var(--thumb-off);
+  border-radius: 9999px;
+  background: var(--md-outline);
+  transform: translateY(-50%);
+  transition: transform 140ms ease, inline-size 140ms ease, block-size 140ms ease, background-color 140ms ease;
+}
+
+.md-switch:checked {
+  background: var(--md-primary);
+  border-color: var(--md-primary);
+}
+
+.md-switch:checked::before {
+  inline-size: var(--thumb-on);
+  block-size: var(--thumb-on);
+  inset-inline-start: 2px;
+  transform: translate(var(--thumb-shift), -50%);
+  background: var(--md-on-primary);
+}
+
+.md-switch:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  textarea,
+  select,
+  input[type="text"],
+  button,
+  .copy-tip,
+  .md-switch,
+  .md-switch::before {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .md-switch {
+    border-color: ButtonText;
+    background: Canvas;
+  }
+  .md-switch::before {
+    background: ButtonText;
+  }
+  .md-switch:checked {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .md-switch:checked::before {
+    background: HighlightText;
+  }
+}

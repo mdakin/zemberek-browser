@@ -55,9 +55,11 @@ impl<'a> TurkishMorphology<'a> {
     }
 
     #[inline]
-    fn word_cache_hash(&self, tag: u8, word: &str) -> u64 {
+    fn word_cache_hash(&self, tag: u8, has_builtin_dyn: bool, word: &str) -> u64 {
+        let dyn_bit: u64 = if has_builtin_dyn { 0x1000 } else { 0 };
         let mut h: u64 = 0xcbf2_9ce4_8422_2325
             ^ ((self.cfg_bits() as u64) << 8)
+            ^ dyn_bit
             ^ (tag as u64);
         for &b in word.as_bytes() {
             h ^= b as u64;
@@ -153,10 +155,11 @@ impl<'a> TurkishMorphology<'a> {
             return scratch.shared_empty();
         }
         let cacheable =
-            dynamic.is_none_or(|d| d.items().is_empty()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+            dynamic.is_none_or(|d| !d.has_user_words()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+        let has_builtin_dyn = dynamic.is_some_and(|d| !d.items().is_empty());
         if is_pure_lower_tr_word(word) {
             let h = if cacheable {
-                let h = self.word_cache_hash(TokenType::Word as u8, word);
+                let h = self.word_cache_hash(TokenType::Word as u8, has_builtin_dyn, word);
                 if let Some((_, ans, _)) = self.lookup_word_cache(h, word, scratch) {
                     return ans;
                 }
@@ -179,7 +182,7 @@ impl<'a> TurkishMorphology<'a> {
             return ans;
         }
         if cacheable {
-            let h = self.word_cache_hash(TAG_ANALYZE_WORD, word);
+            let h = self.word_cache_hash(TAG_ANALYZE_WORD, has_builtin_dyn, word);
             if let Some((_, ans, _)) = self.lookup_word_cache(h, word, scratch) {
                 return ans;
             }
@@ -235,10 +238,11 @@ impl<'a> TurkishMorphology<'a> {
             };
         }
         let cacheable =
-            dynamic.is_none_or(|d| d.items().is_empty()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+            dynamic.is_none_or(|d| !d.has_user_words()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+        let has_builtin_dyn = dynamic.is_some_and(|d| !d.items().is_empty());
         if is_pure_lower_tr_word(word) {
             if cacheable {
-                let h = self.word_cache_hash(TokenType::Word as u8, word);
+                let h = self.word_cache_hash(TokenType::Word as u8, has_builtin_dyn, word);
                 if let Some((_, ans, _)) = self.lookup_word_cache(h, word, scratch) {
                     return WordAnalysis {
                         input: String::from(word),
@@ -278,7 +282,7 @@ impl<'a> TurkishMorphology<'a> {
             };
         }
         if cacheable {
-            let h = self.word_cache_hash(TAG_ANALYZE_WORD, word);
+            let h = self.word_cache_hash(TAG_ANALYZE_WORD, has_builtin_dyn, word);
             if let Some((norm_diff, ans, slot_idx)) = self.lookup_word_cache(h, word, scratch) {
                 let norm = if norm_diff {
                     scratch.word_cache[slot_idx].normalized.clone()
@@ -378,9 +382,10 @@ impl<'a> TurkishMorphology<'a> {
             };
         }
         let cacheable =
-            dynamic.is_none_or(|d| d.items().is_empty()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
+            dynamic.is_none_or(|d| !d.has_user_words()) && word.len() <= WORD_CACHE_MAX_KEY_LEN;
         if cacheable {
-            let h = self.word_cache_hash(token.token_type as u8, word);
+            let has_builtin_dyn = dynamic.is_some_and(|d| !d.items().is_empty());
+            let h = self.word_cache_hash(token.token_type as u8, has_builtin_dyn, word);
             if let Some((norm_diff, ans, slot_idx)) = self.lookup_word_cache(h, word, scratch) {
                 let norm = if norm_diff {
                     scratch.word_cache[slot_idx].normalized.clone()

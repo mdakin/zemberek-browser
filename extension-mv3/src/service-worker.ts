@@ -74,7 +74,7 @@ async function setupContextMenus(): Promise<void> {
   chrome.contextMenus.create(
     {
       id: MENU_NORMALIZE,
-      title: "Zemberek ile Düzelt (Normalize)",
+      title: "Düzelt",
       contexts: ["selection"],
     },
     ignoreLastErr
@@ -141,15 +141,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     if (!selected || !tab?.id) return;
 
     if (selected.length > LIMITS.CONTEXT_MENU_MAX_CHARS) {
-      await chrome.tabs.sendMessage(tab.id, {
-        type: "SHOW_TOAST_ONLY",
-        message: `Seçili metin çok uzun (en fazla ${LIMITS.CONTEXT_MENU_MAX_CHARS.toLocaleString("tr-TR")} karakter). Uzun metinler için Yan Paneli kullanabilirsiniz.`,
-      });
       return;
     }
 
     await ensureOffscreenReady();
     const settings = await loadSettings();
+
+    const sendOpts = { frameId: typeof info.frameId === "number" ? info.frameId : 0 };
 
     if (info.menuItemId === MENU_NORMALIZE) {
       const res = await chrome.runtime.sendMessage({
@@ -158,18 +156,17 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         text: selected,
       });
       if (!res?.ok || typeof res.result !== "string") {
-        await chrome.tabs.sendMessage(tab.id, {
-          type: "SHOW_TOAST_ONLY",
-          message: String(res?.error ?? "Metin düzeltilemedi"),
-        });
         return;
       }
-      await chrome.tabs.sendMessage(tab.id, {
-        type: "APPLY_SELECTION_RESULT",
-        actionLabel: "Metin düzeltildi",
-        original: selected,
-        result: res.result,
-      });
+      await chrome.tabs.sendMessage(
+        tab.id,
+        {
+          type: "APPLY_SELECTION_RESULT",
+          original: selected,
+          result: res.result,
+        },
+        sendOpts
+      );
     } else if (info.menuItemId === MENU_DEASCIIFY) {
       const res = await chrome.runtime.sendMessage({
         target: "offscreen",
@@ -178,18 +175,17 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         circumflexMode: settings.circumflexMode,
       });
       if (!res?.ok || typeof res.result !== "string") {
-        await chrome.tabs.sendMessage(tab.id, {
-          type: "SHOW_TOAST_ONLY",
-          message: String(res?.error ?? "Türkçe karakterler tamamlanamadı"),
-        });
         return;
       }
-      await chrome.tabs.sendMessage(tab.id, {
-        type: "APPLY_SELECTION_RESULT",
-        actionLabel: "Türkçe karakterler tamamlandı",
-        original: selected,
-        result: res.result,
-      });
+      await chrome.tabs.sendMessage(
+        tab.id,
+        {
+          type: "APPLY_SELECTION_RESULT",
+          original: selected,
+          result: res.result,
+        },
+        sendOpts
+      );
     }
   })().catch((err) => console.warn("[Zemberek SW] contextMenus action error:", err));
 });

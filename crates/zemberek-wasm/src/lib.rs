@@ -3,8 +3,9 @@ use std::cell::UnsafeCell;
 use zemberek_core::{SecondaryPos, TurkishAlphabet};
 use zemberek_deasc::{CircumflexMode, LatticeDeasciifier};
 use zemberek_disambig::{DecodeMode, DisambigScratch, FastPerceptronDisambiguator};
+use zemberek_morph::orthography::{self, OrthographyRewriteKind};
 use zemberek_morph::{
-    AnalyzerScratch, DynamicStemTrie, LexiconGraph, MorphologyConfig, TurkishMorphology,
+    AnalyzerScratch, CaseType, DynamicStemTrie, LexiconGraph, MorphologyConfig, TurkishMorphology,
     WordAnalysisSurfaceFormatter,
 };
 use zemberek_norm::{IssueKind, SpanIssue, SpanLatticePerceptronNormalizer};
@@ -151,9 +152,10 @@ impl<'a> FullPipeline<'a> {
             Some(&self.dynamic_trie)
         };
         if self.spell.is_none() {
-            if let Ok(sp) =
+            if let Ok(mut sp) =
                 CompactStemEndingSpellChecker::from_pack(&self.pack, &self.graph, dyn_opt)
             {
+                sp.set_modern_orthography(true);
                 self.spell = Some(sp);
                 self.spell_stems_dirty = false;
             }
@@ -181,7 +183,8 @@ impl<'a> FullPipeline<'a> {
             Some(&self.dynamic_trie)
         };
         if self.norm.is_none() {
-            if let Ok(nm) = SpanLatticePerceptronNormalizer::from_pack(&self.pack, dyn_opt) {
+            if let Ok(mut nm) = SpanLatticePerceptronNormalizer::from_pack(&self.pack, dyn_opt) {
+                nm.set_modern_orthography(true);
                 self.norm = Some(nm);
             }
         } else if self.spell_stems_dirty {
@@ -433,7 +436,8 @@ pub unsafe extern "C" fn zmbk_init(ptr: *const u8, len: usize, verify_crc: u32) 
             _ => false,
         };
 
-        let dynamic_trie = DynamicStemTrie::new(lexicon.len() as u32);
+        let mut dynamic_trie = DynamicStemTrie::new(lexicon.len() as u32);
+        orthography::seed_builtin_modern_lexicon(&mut dynamic_trie, &graph.bridge);
         slot.pipeline = Some(Box::new(FullPipeline {
             pack,
             graph,
@@ -580,17 +584,27 @@ fn encode_issues_into(issues: &[SpanIssue], out_buf: &mut [u8]) -> Option<usize>
     Some(w.pos)
 }
 
-fn is_strict_valid_word(pipe: &mut FullPipeline<'static>, surface: &str, has_dyn: bool) -> bool {
+fn is_strict_valid_word(pipe: &mut FullPipeline<'static>, surface: &str) -> bool {
+    if orthography::is_corrupted_proper_or_allcaps_surface(surface) {
+        return false;
+    }
+    let has_user_dyn = pipe.dynamic_trie.has_user_words();
     let wh = fnv1a64(surface.as_bytes());
     let slot_idx = (wh as usize) & LITE_WORD_CACHE_MASK;
-    if !has_dyn && pipe.caches.lite_words[slot_idx].hash == wh {
+    if !has_user_dyn && pipe.caches.lite_words[slot_idx].hash == wh {
         return pipe.caches.lite_words[slot_idx].valid;
     }
-    let dyn_opt = if has_dyn {
-        Some(&pipe.dynamic_trie)
-    } else {
+    let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
         None
+    } else {
+        Some(&pipe.dynamic_trie)
     };
+    let surf_low = TurkishAlphabet::to_lower_tr(surface);
+    let surf_has_circ = TurkishAlphabet::contains_circumflex(surface);
+    let uni_cnt = pipe
+        .clean_lm
+        .as_ref()
+        .map_or(0, |lm| lm.unigram_count(&surf_low));
     let analyses = pipe
         .morph_strict
         .analyze_word_analyses(surface, dyn_opt, &mut pipe.scratch);
@@ -602,30 +616,109 @@ fn is_strict_valid_word(pipe: &mut FullPipeline<'static>, surface: &str, has_dyn
     } else {
         None
     };
-    let ok = analyses.iter().any(|a| {
-        !a.is_unknown()
-            && !a.is_runtime(&pipe.graph)
-            && WordAnalysisSurfaceFormatter::can_be_formatted(a, &pipe.graph, case_type)
-            && WordAnalysisSurfaceFormatter::format_to_case(a, &pipe.graph, case_type, apos)
-                == surface
+    let mut ok = analyses.iter().any(|a| {
+        if a.is_unknown()
+            || a.is_runtime(&pipe.graph)
+            || orthography::is_forbidden_non_tdk_analysis(a, &pipe.graph, surface, &surf_low)
+            || orthography::is_unattested_ghost_analysis(a, &pipe.graph, &surf_low, uni_cnt)
+        {
+            return false;
+        }
+        if case_type == CaseType::MixedCase {
+            let spos = a.item.secondary_pos(&pipe.graph);
+            if spos != SecondaryPos::ProperNoun && spos != SecondaryPos::Abbreviation {
+                return false;
+            }
+            let fmt = WordAnalysisSurfaceFormatter::format(a, &pipe.graph, apos);
+            fmt == surface
+                || (!surf_has_circ && TurkishAlphabet::normalize_circumflex(&fmt) == surface)
+        } else {
+            if !WordAnalysisSurfaceFormatter::can_be_formatted(a, &pipe.graph, case_type) {
+                return false;
+            }
+            let fmt = WordAnalysisSurfaceFormatter::format_to_case(a, &pipe.graph, case_type, apos);
+            fmt == surface
+                || (!surf_has_circ && TurkishAlphabet::normalize_circumflex(&fmt) == surface)
+        }
     });
-    if !has_dyn {
+    if !ok && surf_has_circ {
+        let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+            None
+        } else {
+            Some(&pipe.dynamic_trie)
+        };
+        ok = orthography::is_accepted_traditional_circumflex_word(
+            surface,
+            &pipe.morph_strict,
+            dyn_opt,
+            &mut pipe.scratch,
+        );
+    }
+    if !has_user_dyn {
         pipe.caches.lite_words[slot_idx] = LiteWordSlot { hash: wh, valid: ok };
     }
     ok
+}
+
+fn is_in_adjacent_domain_chain(toks: &[zemberek_tok::SpanToken], idx: usize) -> bool {
+    if idx >= toks.len() {
+        return false;
+    }
+    let mut start = idx;
+    while start > 0 && toks[start].adjacent_to_prev {
+        start -= 1;
+    }
+    let mut end = idx + 1;
+    while end < toks.len() && toks[end].adjacent_to_prev {
+        end += 1;
+    }
+    if end - start < 3 {
+        return false;
+    }
+    for k in (start + 1)..(end - 1) {
+        if toks[k].surface == "."
+            && toks[k - 1].surface.chars().any(char::is_alphanumeric)
+            && orthography::is_domain_segment(&toks[k + 1].lower)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_makina_makine_equivalence(raw: &str, rep: &str) -> bool {
+    let r_low = TurkishAlphabet::to_lower_tr(raw);
+    let p_low = TurkishAlphabet::to_lower_tr(rep);
+    let (Some(r_tail), Some(p_tail)) = (r_low.strip_prefix("makina"), p_low.strip_prefix("makine"))
+    else {
+        return false;
+    };
+    if r_tail == p_tail {
+        return true;
+    }
+    let r_shifted: String = r_tail
+        .chars()
+        .map(|c| match c {
+            'a' => 'e',
+            'ı' => 'i',
+            'o' => 'ö',
+            'u' => 'ü',
+            _ => c,
+        })
+        .collect();
+    r_shifted == p_tail
 }
 
 fn suggest_for_token(
     pipe: &mut FullPipeline<'static>,
     toks: &[zemberek_tok::SpanToken],
     idx: usize,
-    has_dyn: bool,
 ) -> Vec<String> {
     pipe.ensure_spell_ready();
-    let dyn_opt = if has_dyn {
-        Some(&pipe.dynamic_trie)
-    } else {
+    let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
         None
+    } else {
+        Some(&pipe.dynamic_trie)
     };
     let has_bigrams = pipe
         .clean_lm
@@ -659,16 +752,226 @@ fn suggest_for_token(
             .collect(),
         _ => Vec::new(),
     };
-    ranked
-        .into_iter()
-        .filter(|s| s != surface)
-        .take(3)
-        .collect()
+    let input_is_lower = toks[idx].shape == CasingShape::Lower;
+    let mut out = Vec::with_capacity(3);
+    for s in ranked {
+        if s == *surface
+            || orthography::is_corrupted_proper_or_allcaps_surface(&s)
+            || orthography::is_forbidden_non_tdk_stem_or_lemma(&TurkishAlphabet::to_lower_tr(&s))
+        {
+            continue;
+        }
+        if input_is_lower {
+            let s_low = TurkishAlphabet::to_lower_tr(&s);
+            if out
+                .iter()
+                .any(|ex: &String| TurkishAlphabet::to_lower_tr(ex) == s_low)
+            {
+                continue;
+            }
+        } else if out.contains(&s) {
+            continue;
+        }
+        out.push(s);
+        if out.len() >= 3 {
+            break;
+        }
+    }
+    out
+}
+
+fn suggest_with_orthography_for_token(
+    pipe: &mut FullPipeline<'static>,
+    toks: &[zemberek_tok::SpanToken],
+    idx: usize,
+) -> Option<(IssueKind, Vec<String>)> {
+    let surface = &toks[idx].surface;
+    let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+        None
+    } else {
+        Some(&pipe.dynamic_trie)
+    };
+    let rw = orthography::rewrite_non_tdk_or_runon(
+        surface,
+        &pipe.morph_strict,
+        dyn_opt,
+        &mut pipe.scratch,
+    );
+    let spell_sugs = suggest_for_token(pipe, toks, idx);
+
+    if let Some((rw_kind, rw_rep)) = rw {
+        let mut sugs = Vec::with_capacity(3);
+        sugs.push(rw_rep.clone());
+        let low = TurkishAlphabet::to_lower_tr(surface);
+        if (low == "hâla" || low == "halâ") && sugs.len() < 3 {
+            let plain_alt = TurkishAlphabet::normalize_circumflex(&rw_rep);
+            if plain_alt != *surface && !sugs.contains(&plain_alt) {
+                sugs.push(plain_alt);
+            }
+        }
+        for s in spell_sugs {
+            if sugs.len() >= 3 {
+                break;
+            }
+            if s != *surface && !sugs.contains(&s) {
+                sugs.push(s);
+            }
+        }
+        let kind = match rw_kind {
+            OrthographyRewriteKind::SplitMerge => IssueKind::CliticSplitMerge,
+            OrthographyRewriteKind::LexicalSpelling => {
+                if TurkishAlphabet::equals_ignore_diacritics(surface, &rw_rep) {
+                    IssueKind::DeasciifyOrColloquial
+                } else {
+                    IssueKind::Spelling
+                }
+            }
+        };
+        return Some((kind, sugs));
+    }
+
+    if spell_sugs.is_empty() {
+        return None;
+    }
+    let primary = &spell_sugs[0];
+    let kind = if TurkishAlphabet::equals_ignore_diacritics(surface, primary) {
+        IssueKind::DeasciifyOrColloquial
+    } else {
+        IssueKind::Spelling
+    };
+    Some((kind, spell_sugs))
+}
+
+fn should_preserve_studio_raw_span(
+    pipe: &mut FullPipeline<'static>,
+    raw_text: &str,
+    replacement: &str,
+) -> bool {
+    if raw_text.is_empty() || raw_text.contains(' ') {
+        return false;
+    }
+    // 1. Preserve valid traditional nispet `-î` & classical circumflexes (`ciddî`, `usûl`, `lâkin`, `selâm`)
+    if TurkishAlphabet::contains_circumflex(raw_text)
+        && TurkishAlphabet::normalize_circumflex(raw_text) == replacement
+        && is_strict_valid_word(pipe, raw_text)
+    {
+        return true;
+    }
+    // 2. Accept both `makina*` and `makine*` without underline
+    if is_makina_makine_equivalence(raw_text, replacement) && is_strict_valid_word(pipe, raw_text) {
+        return true;
+    }
+    // 3. Preserve TDK 2023 `yakantop` (do not split into `yakan top`) and lowercase `yörük*`
+    let raw_low = TurkishAlphabet::to_lower_tr(raw_text);
+    if (raw_low.starts_with("yakantop")
+        || raw_low.starts_with("yörük")
+        || raw_low.starts_with("yörüğ"))
+        && is_strict_valid_word(pipe, raw_text)
+    {
+        return true;
+    }
+    // 4. Preserve valid ALL-CAPS acronyms & mixed-case brands (`TOGG`, `TEKNOFEST`, `DeepSeek`, `AJet`, `OpenAI`)
+    if !orthography::is_corrupted_proper_or_allcaps_surface(raw_text)
+        && is_strict_valid_word(pipe, raw_text)
+        && (TurkishAlphabet::to_upper_tr(replacement) == raw_text
+            || raw_text.chars().skip(1).any(char::is_uppercase))
+    {
+        return true;
+    }
+    false
+}
+
+fn postprocess_studio_issues(
+    pipe: &mut FullPipeline<'static>,
+    sent_toks: &[(zemberek_tok::SentenceSpan, Vec<zemberek_tok::SpanToken>)],
+    issues: &mut Vec<SpanIssue>,
+) {
+    let mut keep_idx = 0usize;
+    for i in 0..issues.len() {
+        let mut drop_issue = false;
+        let u8_s = issues[i].utf8_start;
+        let u8_e = issues[i].utf8_end;
+
+        // Suppress false diagnostics inside inline dot-separated domain chains (`Türkiye.gov.tr`, `Enpara.com`)
+        for (sp, toks) in sent_toks {
+            if u8_s >= sp.utf8_start && u8_e <= sp.utf8_end {
+                let rel_s = u8_s - sp.utf8_start;
+                let rel_e = u8_e - sp.utf8_start;
+                if toks.iter().enumerate().any(|(t_idx, t)| {
+                    t.utf8_start < rel_e
+                        && t.utf8_end > rel_s
+                        && is_in_adjacent_domain_chain(toks, t_idx)
+                }) {
+                    drop_issue = true;
+                }
+                break;
+            }
+        }
+        if drop_issue {
+            continue;
+        }
+
+        let raw_clone = issues[i].raw_text.clone();
+        let rep_clone = issues[i].replacement.clone();
+        if should_preserve_studio_raw_span(pipe, &raw_clone, &rep_clone) {
+            continue;
+        }
+
+        // Upgrade single-token Studio rewrites when deterministic TDK orthography rule applies
+        // (e.g. `acentasında -> macentasında` upgraded to `acentasında -> acentesinde`)
+        if issues[i].end_tok == issues[i].start_tok + 1 && !raw_clone.contains(' ') {
+            let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+                None
+            } else {
+                Some(&pipe.dynamic_trie)
+            };
+            if let Some((rw_kind, rw_rep)) = orthography::rewrite_non_tdk_or_runon(
+                &raw_clone,
+                &pipe.morph_strict,
+                dyn_opt,
+                &mut pipe.scratch,
+            ) {
+                issues[i].kind = match rw_kind {
+                    OrthographyRewriteKind::SplitMerge => IssueKind::CliticSplitMerge,
+                    OrthographyRewriteKind::LexicalSpelling => {
+                        if TurkishAlphabet::equals_ignore_diacritics(&raw_clone, &rw_rep) {
+                            IssueKind::DeasciifyOrColloquial
+                        } else {
+                            IssueKind::Spelling
+                        }
+                    }
+                };
+                issues[i].replacement = rw_rep.clone();
+                issues[i].suggestions.retain(|s| s != &rw_rep);
+                issues[i].suggestions.insert(0, rw_rep);
+                if issues[i].suggestions.len() > 3 {
+                    issues[i].suggestions.truncate(3);
+                }
+            }
+        }
+
+        issues[i].suggestions.retain(|s| {
+            s != &raw_clone
+                && !orthography::is_corrupted_proper_or_allcaps_surface(s)
+                && !orthography::is_forbidden_non_tdk_stem_or_lemma(&TurkishAlphabet::to_lower_tr(
+                    s,
+                ))
+        });
+        if issues[i].suggestions.is_empty() {
+            continue;
+        }
+        issues[i].replacement = issues[i].suggestions[0].clone();
+        if keep_idx != i {
+            issues[keep_idx] = issues[i].clone();
+        }
+        keep_idx += 1;
+    }
+    issues.truncate(keep_idx);
 }
 
 /// Supplements conservative `SpanLatticePerceptronNormalizer` span diagnostics with
-/// `CompactStemEndingSpellChecker` for any uncovered OOV spelling mistakes (such as
-/// unattested-bigram edit-distance-1 typos like `"konrol"` or `"kitablar"`).
+/// `CompactStemEndingSpellChecker` + 2023–2026 TDK orthography rules for any uncovered OOV or
+/// non-TDK spelling mistakes (such as `"konrol"`, `"elyazması"`, `"meyvasına"`, `"uluşacaktı"`).
 fn append_uncovered_spell_issues(
     pipe: &mut FullPipeline<'static>,
     sent_toks: &[(zemberek_tok::SentenceSpan, Vec<zemberek_tok::SpanToken>)],
@@ -677,7 +980,6 @@ fn append_uncovered_spell_issues(
     if sent_toks.is_empty() || !pipe.has_ending_trie {
         return;
     }
-    let has_dyn = !pipe.dynamic_trie.items().is_empty();
     let initial_len = issues.len();
 
     for (sp, toks) in sent_toks {
@@ -688,8 +990,15 @@ fn append_uncovered_spell_issues(
                 || tok.contains_digit()
                 || tok.surface.chars().count() < 3
                 || tok.lower.bytes().any(|b| matches!(b, b'w' | b'x' | b'q'))
-                || tok.shape == CasingShape::Upper
-                || (idx > 0 && tok.shape == CasingShape::Title)
+                || is_in_adjacent_domain_chain(toks, idx)
+            {
+                continue;
+            }
+            let explicitly_corrupted =
+                orthography::is_corrupted_proper_or_allcaps_surface(&tok.surface);
+            if !explicitly_corrupted
+                && (tok.shape == CasingShape::Upper
+                    || (idx > 0 && tok.shape == CasingShape::Title))
             {
                 continue;
             }
@@ -701,27 +1010,38 @@ fn append_uncovered_spell_issues(
             {
                 continue;
             }
-            if is_strict_valid_word(pipe, &tok.surface, has_dyn) {
+            if is_strict_valid_word(pipe, &tok.surface) {
                 continue;
             }
-            if pipe
-                .clean_lm
-                .as_ref()
-                .is_some_and(|lm| lm.unigram_count(&tok.lower) >= 25)
+
+            let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+                None
+            } else {
+                Some(&pipe.dynamic_trie)
+            };
+            let has_orthography_rw = orthography::rewrite_non_tdk_or_runon(
+                &tok.surface,
+                &pipe.morph_strict,
+                dyn_opt,
+                &mut pipe.scratch,
+            )
+            .is_some();
+
+            if !explicitly_corrupted
+                && !has_orthography_rw
+                && pipe
+                    .clean_lm
+                    .as_ref()
+                    .is_some_and(|lm| lm.unigram_count(&tok.lower) >= 25)
             {
                 continue;
             }
 
-            let suggestions = suggest_for_token(pipe, toks, idx, has_dyn);
-            if suggestions.is_empty() {
+            let Some((kind, suggestions)) = suggest_with_orthography_for_token(pipe, toks, idx)
+            else {
                 continue;
-            }
-            let primary = suggestions[0].clone();
-            let kind = if TurkishAlphabet::equals_ignore_diacritics(&tok.surface, &primary) {
-                IssueKind::DeasciifyOrColloquial
-            } else {
-                IssueKind::Spelling
             };
+            let primary = suggestions[0].clone();
             issues.push(SpanIssue {
                 start_tok: idx,
                 end_tok: idx + 1,
@@ -742,8 +1062,96 @@ fn append_uncovered_spell_issues(
     }
 }
 
-/// Repairs clear residual lowercase OOV 1-edit typos left behind as `IDENTITY` by the conservative
-/// social-media sentence normalizer (e.g., `"konrol" -> "kontrol"`, `"kitablar" -> "kitaplar"`),
+/// Preserves valid traditional circumflexes, `makina*`, `yakantop*`, and ALL-CAPS/mixed-case
+/// brands in `zmbk_normalize` when the social-media normalizer stripped or downcased them, and
+/// upgrades any mis-repaired non-TDK `Ext` stems (`acentasında -> macentasında`).
+fn normalize_sentence_with_orthography(
+    pipe: &mut FullPipeline<'static>,
+    raw_sent: &str,
+) -> String {
+    let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+        None
+    } else {
+        Some(&pipe.dynamic_trie)
+    };
+    let Some(ref nm) = pipe.norm else {
+        return String::from(raw_sent);
+    };
+    let (norm_sent, sent_issues, _) =
+        nm.check_sentence_with_tokens(raw_sent, dyn_opt, &mut pipe.scratch);
+    if sent_issues.is_empty() {
+        return repair_residual_lowercase_typos(pipe, norm_sent);
+    }
+
+    // Check if any SpanIssue needs to be reverted (e.g. `ciddî -> ciddi`, `makinasına -> makinesine`,
+    // `TOGG -> Togg`, `DeepSeek -> Deep'sek`) or upgraded (`acentasında -> acentesinde`).
+    let mut needs_custom_rebuild = false;
+    for iss in &sent_issues {
+        if should_preserve_studio_raw_span(pipe, &iss.raw_text, &iss.replacement) {
+            needs_custom_rebuild = true;
+            break;
+        }
+        if iss.end_tok == iss.start_tok + 1 && !iss.raw_text.contains(' ') {
+            let dyn_opt2 = if pipe.dynamic_trie.items().is_empty() {
+                None
+            } else {
+                Some(&pipe.dynamic_trie)
+            };
+            if let Some((_, rw_rep)) = orthography::rewrite_non_tdk_or_runon(
+                &iss.raw_text,
+                &pipe.morph_strict,
+                dyn_opt2,
+                &mut pipe.scratch,
+            ) {
+                if rw_rep != iss.replacement {
+                    needs_custom_rebuild = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    if !needs_custom_rebuild {
+        return repair_residual_lowercase_typos(pipe, norm_sent);
+    }
+
+    let mut rebuilt = String::with_capacity(raw_sent.len() + 8);
+    let mut cursor = 0usize;
+    for iss in &sent_issues {
+        if iss.utf8_start < cursor || iss.utf8_end > raw_sent.len() {
+            continue;
+        }
+        rebuilt.push_str(&raw_sent[cursor..iss.utf8_start]);
+        if should_preserve_studio_raw_span(pipe, &iss.raw_text, &iss.replacement) {
+            rebuilt.push_str(&iss.raw_text);
+        } else if iss.end_tok == iss.start_tok + 1 && !iss.raw_text.contains(' ') {
+            let dyn_opt2 = if pipe.dynamic_trie.items().is_empty() {
+                None
+            } else {
+                Some(&pipe.dynamic_trie)
+            };
+            if let Some((_, rw_rep)) = orthography::rewrite_non_tdk_or_runon(
+                &iss.raw_text,
+                &pipe.morph_strict,
+                dyn_opt2,
+                &mut pipe.scratch,
+            ) {
+                rebuilt.push_str(&rw_rep);
+            } else {
+                rebuilt.push_str(&iss.replacement);
+            }
+        } else {
+            rebuilt.push_str(&iss.replacement);
+        }
+        cursor = iss.utf8_end;
+    }
+    rebuilt.push_str(&raw_sent[cursor..]);
+    repair_residual_lowercase_typos(pipe, rebuilt)
+}
+
+/// Repairs clear residual lowercase OOV 1-edit typos and non-TDK `Ext` forms left behind as
+/// `IDENTITY` by the conservative social-media sentence normalizer (e.g., `"konrol" -> "kontrol"`,
+/// `"kitablar" -> "kitaplar"`, `"elyazması" -> "el yazması"`, `"uluşacaktı" -> "buluşacaktı"`),
 /// without touching capitalized names, acronyms, foreign `w/q/x` words, or attested loanwords.
 fn repair_residual_lowercase_typos(
     pipe: &mut FullPipeline<'static>,
@@ -752,7 +1160,6 @@ fn repair_residual_lowercase_typos(
     if normalized_sent.is_empty() || !pipe.has_ending_trie {
         return normalized_sent;
     }
-    let has_dyn = !pipe.dynamic_trie.items().is_empty();
     let toks = span_tokenize(&normalized_sent);
     let mut replacements: Vec<(usize, usize, String)> = Vec::new();
 
@@ -760,10 +1167,38 @@ fn repair_residual_lowercase_typos(
         let tok = &toks[idx];
         let char_len = tok.surface.chars().count();
         if tok.is_immutable()
-            || tok.shape != CasingShape::Lower
-            || !(4..=18).contains(&char_len)
             || tok.contains_digit()
             || tok.lower.bytes().any(|b| matches!(b, b'w' | b'x' | b'q'))
+            || is_in_adjacent_domain_chain(&toks, idx)
+        {
+            continue;
+        }
+
+        // 1. Explicit TDK orthography / harmony / corrupted-proper repairs
+        let explicitly_corrupted =
+            orthography::is_corrupted_proper_or_allcaps_surface(&tok.surface);
+        if (tok.shape == CasingShape::Lower || explicitly_corrupted) && (3..=28).contains(&char_len)
+            && !is_strict_valid_word(pipe, &tok.surface)
+        {
+            let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+                None
+            } else {
+                Some(&pipe.dynamic_trie)
+            };
+            if let Some((_, rw_rep)) = orthography::rewrite_non_tdk_or_runon(
+                &tok.surface,
+                &pipe.morph_strict,
+                dyn_opt,
+                &mut pipe.scratch,
+            ) {
+                replacements.push((tok.utf8_start, tok.utf8_end, rw_rep));
+                continue;
+            }
+        }
+
+        if tok.shape != CasingShape::Lower
+            || !(4..=18).contains(&char_len)
+            || is_strict_valid_word(pipe, &tok.surface)
         {
             continue;
         }
@@ -774,26 +1209,38 @@ fn repair_residual_lowercase_typos(
         if raw_uni_cnt >= 25 {
             continue;
         }
-        let dyn_opt = if has_dyn {
-            Some(&pipe.dynamic_trie)
-        } else {
+        let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
             None
+        } else {
+            Some(&pipe.dynamic_trie)
         };
         let analyses = pipe
             .morph_informal
             .analyze_word_analyses(&tok.surface, dyn_opt, &mut pipe.scratch);
-        if analyses
-            .iter()
-            .any(|a| !a.is_unknown() && !a.is_runtime(&pipe.graph))
-        {
+        if analyses.iter().any(|a| {
+            !a.is_unknown()
+                && !a.is_runtime(&pipe.graph)
+                && !orthography::is_forbidden_non_tdk_analysis(
+                    a,
+                    &pipe.graph,
+                    &tok.surface,
+                    &tok.lower,
+                )
+                && !orthography::is_unattested_ghost_analysis(
+                    a,
+                    &pipe.graph,
+                    &tok.lower,
+                    raw_uni_cnt,
+                )
+        }) {
             continue;
         }
 
         pipe.ensure_spell_ready();
-        let dyn_opt = if has_dyn {
-            Some(&pipe.dynamic_trie)
-        } else {
+        let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
             None
+        } else {
+            Some(&pipe.dynamic_trie)
         };
         let scored = match pipe.spell {
             Some(ref sp_chk) => {
@@ -801,7 +1248,7 @@ fn repair_residual_lowercase_typos(
             }
             None => continue,
         };
-        let ranked = suggest_for_token(pipe, &toks, idx, has_dyn);
+        let ranked = suggest_for_token(pipe, &toks, idx);
         let Some(best_surf) = ranked.into_iter().find(|s| s == &TurkishAlphabet::to_lower_tr(s))
         else {
             continue;
@@ -837,7 +1284,6 @@ fn check_paragraph_lite(pipe: &mut FullPipeline<'static>, paragraph: &str) -> Ve
     if paragraph.is_empty() || !pipe.has_ending_trie {
         return Vec::new();
     }
-    let has_dyn = !pipe.dynamic_trie.items().is_empty();
     let sent_spans = TurkishSentenceExtractor::DEFAULT.extract_raw_spans(paragraph);
     let mut out = Vec::new();
 
@@ -850,22 +1296,18 @@ fn check_paragraph_lite(pipe: &mut FullPipeline<'static>, paragraph: &str) -> Ve
                 || tok.surface.len() > 192
                 || tok.contains_digit()
                 || tok.surface.chars().count() < 2
+                || is_in_adjacent_domain_chain(&toks, idx)
             {
                 continue;
             }
-            if is_strict_valid_word(pipe, &tok.surface, has_dyn) {
+            if is_strict_valid_word(pipe, &tok.surface) {
                 continue;
             }
-            let suggestions = suggest_for_token(pipe, &toks, idx, has_dyn);
-            if suggestions.is_empty() {
+            let Some((kind, suggestions)) = suggest_with_orthography_for_token(pipe, &toks, idx)
+            else {
                 continue;
-            }
-            let primary = suggestions[0].clone();
-            let kind = if TurkishAlphabet::equals_ignore_diacritics(&tok.surface, &primary) {
-                IssueKind::DeasciifyOrColloquial
-            } else {
-                IssueKind::Spelling
             };
+            let primary = suggestions[0].clone();
             out.push(SpanIssue {
                 start_tok: idx,
                 end_tok: idx + 1,
@@ -919,6 +1361,7 @@ pub extern "C" fn zmbk_check_paragraph(in_len: u32, flags: u32) -> i32 {
                 Some(ref nm) => {
                     let (mut iss, sent_toks) =
                         nm.check_paragraph_with_tokens(paragraph, dyn_opt, &mut pipe.scratch);
+                    postprocess_studio_issues(pipe, &sent_toks, &mut iss);
                     append_uncovered_spell_issues(pipe, &sent_toks, &mut iss);
                     iss
                 }
@@ -1006,15 +1449,14 @@ pub extern "C" fn zmbk_normalize(in_len: u32) -> i32 {
                 let core_line = &line[trim_s..trim_e];
 
                 if core_line.len() <= 1200 {
-                    let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
-                        None
-                    } else {
-                        Some(&pipe.dynamic_trie)
-                    };
-                    if let Some(ref nm) = pipe.norm {
-                        let norm_sent = nm.normalize(core_line, dyn_opt, &mut pipe.scratch);
-                        out.push_str(&repair_residual_lowercase_typos(pipe, norm_sent));
+                    if pipe.norm.is_some() {
+                        out.push_str(&normalize_sentence_with_orthography(pipe, core_line));
                     } else if let Some(ref dc) = pipe.deasc {
+                        let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+                            None
+                        } else {
+                            Some(&pipe.dynamic_trie)
+                        };
                         out.push_str(&dc.deasciify(core_line, dyn_opt, &mut pipe.scratch));
                     } else {
                         out.push_str(core_line);
@@ -1025,15 +1467,14 @@ pub extern "C" fn zmbk_normalize(in_len: u32) -> i32 {
                     for sp in spans {
                         out.push_str(&core_line[cursor..sp.utf8_start]);
                         let raw_sent = &core_line[sp.utf8_start..sp.utf8_end];
-                        let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
-                            None
-                        } else {
-                            Some(&pipe.dynamic_trie)
-                        };
-                        if let Some(ref nm) = pipe.norm {
-                            let norm_sent = nm.normalize(raw_sent, dyn_opt, &mut pipe.scratch);
-                            out.push_str(&repair_residual_lowercase_typos(pipe, norm_sent));
+                        if pipe.norm.is_some() {
+                            out.push_str(&normalize_sentence_with_orthography(pipe, raw_sent));
                         } else if let Some(ref dc) = pipe.deasc {
+                            let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
+                                None
+                            } else {
+                                Some(&pipe.dynamic_trie)
+                            };
                             out.push_str(&dc.deasciify(raw_sent, dyn_opt, &mut pipe.scratch));
                         } else {
                             out.push_str(raw_sent);
@@ -1078,7 +1519,7 @@ pub extern "C" fn zmbk_deasciify(in_len: u32, mode: u32) -> i32 {
         };
         let cmode = match mode {
             0 => CircumflexMode::None,
-            2 => CircumflexMode::Full,
+            2 => CircumflexMode::ModernTdk,
             _ => CircumflexMode::DisambiguationOnly,
         };
         let dyn_opt = if pipe.dynamic_trie.items().is_empty() {
@@ -1283,9 +1724,8 @@ pub extern "C" fn zmbk_clear_user_words() -> u32 {
         let Some(ref mut pipe) = (*ENGINE.0.get()).pipeline else {
             return 0;
         };
-        let prev = pipe.dynamic_trie.items().len() as u32;
+        let prev = pipe.dynamic_trie.clear_user_words();
         if prev > 0 {
-            pipe.dynamic_trie.clear();
             pipe.spell_stems_dirty = true;
             pipe.caches.invalidate_all();
         }
@@ -1299,7 +1739,7 @@ pub extern "C" fn zmbk_user_word_count() -> u32 {
         (*ENGINE.0.get())
             .pipeline
             .as_ref()
-            .map_or(0, |p| p.dynamic_trie.stems().len() as u32)
+            .map_or(0, |p| p.dynamic_trie.user_word_count())
     }
 }
 

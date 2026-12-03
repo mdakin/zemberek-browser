@@ -47,6 +47,8 @@ pub enum CircumflexMode {
     DisambiguationOnly,
     /// Allows circumflexes on any lexicon/corpus entry supported by the model.
     Full,
+    /// Emits all live 2026 TDK circumflexes while stripping dropped pre-2005 (`tdk-obsolete`) circumflexes.
+    ModernTdk,
 }
 
 pub const DEFAULT_BEAM_WIDTH: usize = 4;
@@ -1044,6 +1046,15 @@ fn is_obscure_only_match(morph_cands: &[Candidate]) -> bool {
 fn resolve_candidate_surface(chosen: &Candidate, mode: CircumflexMode) -> Cow<'_, str> {
     match mode {
         CircumflexMode::Full => Cow::Borrowed(&chosen.surface),
+        CircumflexMode::ModernTdk => {
+            if zemberek_morph::orthography::is_obsolete_tdk_circumflex_lemma(&chosen.lemma)
+                || zemberek_morph::orthography::is_forbidden_non_tdk_stem_or_lemma(&chosen.lemma)
+            {
+                Cow::Owned(strip_circumflex(&chosen.surface))
+            } else {
+                Cow::Borrowed(&chosen.surface)
+            }
+        }
         CircumflexMode::None => Cow::Owned(strip_circumflex(&chosen.surface)),
         CircumflexMode::DisambiguationOnly => {
             if is_disambiguating_circumflex_lemma(&chosen.lemma) {

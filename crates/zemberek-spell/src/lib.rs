@@ -567,6 +567,7 @@ pub struct CompactStemEndingSpellChecker<'a> {
     stem_trie: FastBfsTrie,
     near_table: NearKeyTable,
     arena: RefCell<SpellWorkArena>,
+    modern_orthography: bool,
 }
 
 impl<'a> CompactStemEndingSpellChecker<'a> {
@@ -586,7 +587,18 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             stem_trie,
             near_table: NearKeyTable::new(),
             arena: RefCell::new(SpellWorkArena::new()),
+            modern_orthography: false,
         })
+    }
+
+    #[inline]
+    pub fn set_modern_orthography(&mut self, enabled: bool) {
+        self.modern_orthography = enabled;
+    }
+
+    #[inline]
+    pub fn modern_orthography(&self) -> bool {
+        self.modern_orthography
     }
 
     /// Rebuilds the in-RAM `StemTrie` and invalidates the bounded candidate morph cache when user
@@ -699,6 +711,7 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             morph_cache,
             morph,
             dynamic,
+            self.modern_orthography,
             scratch,
         )
     }
@@ -752,6 +765,7 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
         morph_cache: &mut [MorphCacheSlot],
         morph: &TurkishMorphology<'a>,
         dynamic: Option<&DynamicStemTrie>,
+        modern_orthography: bool,
         scratch: &mut AnalyzerScratch,
     ) -> Vec<ScoredCandidate> {
         let mut case_type = WordAnalysisSurfaceFormatter::guess_case(word);
@@ -759,11 +773,17 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
             case_type = CaseType::DefaultCase;
         }
         let apostrophe = get_apostrophe(word);
+        let input_low = if modern_orthography {
+            TurkishAlphabet::to_lower_tr(word)
+        } else {
+            String::new()
+        };
+        let input_has_circ = modern_orthography && TurkishAlphabet::contains_circumflex(word);
 
         let mut valid_list: Vec<ScoredCandidate> = Vec::with_capacity(16);
         let mut best_valid_score = f32::INFINITY;
         let analyzer = morph.analyzer();
-        let use_cache = dynamic.is_none();
+        let use_cache = dynamic.is_none_or(|d| !d.has_user_words());
 
         for rc in raw_entries {
             let rc_score = rc.raw_rank_score();
@@ -820,12 +840,42 @@ impl<'a> CompactStemEndingSpellChecker<'a> {
                 if analysis.is_unknown() || analysis.is_vulgar(&morph.graph) {
                     continue;
                 }
-                let formatted = WordAnalysisSurfaceFormatter::format_to_case(
-                    analysis,
-                    &morph.graph,
-                    case_type,
-                    apostrophe,
-                );
+                let mut formatted = if modern_orthography
+                    && case_type == CaseType::TitleCase
+                    && analysis.item.secondary_pos(&morph.graph)
+                        == zemberek_core::SecondaryPos::ProperNoun
+                    && analysis
+                        .item
+                        .lemma(&morph.graph)
+                        .chars()
+                        .skip(1)
+                        .any(char::is_uppercase)
+                {
+                    WordAnalysisSurfaceFormatter::format(analysis, &morph.graph, apostrophe)
+                } else {
+                    WordAnalysisSurfaceFormatter::format_to_case(
+                        analysis,
+                        &morph.graph,
+                        case_type,
+                        apostrophe,
+                    )
+                };
+                if modern_orthography {
+                    if !input_has_circ && TurkishAlphabet::contains_circumflex(&formatted) {
+                        let lemma = analysis.item.lemma(&morph.graph);
+                        if zemberek_morph::orthography::is_obsolete_tdk_circumflex_lemma(&lemma) {
+                            formatted = TurkishAlphabet::normalize_circumflex(&formatted);
+                        }
+                    }
+                    if zemberek_morph::orthography::is_candidate_disallowed_in_modern_spell(
+                        analysis,
+                        &morph.graph,
+                        &formatted,
+                        &input_low,
+                    ) {
+                        continue;
+                    }
+                }
                 if rc_score < best_valid_score {
                     best_valid_score = rc_score;
                 }

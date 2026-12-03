@@ -29,6 +29,7 @@ await esbuild.build({
   bundle: true,
   format: "esm",
   target: "chrome116",
+  loader: { ".css": "text" },
   sourcemap: false,
   minify: false,
 });
@@ -42,17 +43,19 @@ await esbuild.build({
   bundle: true,
   format: "iife",
   target: "chrome116",
+  loader: { ".css": "text" },
   sourcemap: false,
   minify: false,
 });
 
-// 4. Copy static manifest, HTML pages, and content stylesheet
+// 4. Copy static manifest, HTML pages, and stylesheets
 for (const staticFile of [
   "manifest.json",
   "offscreen.html",
   "popup.html",
   "sidepanel.html",
   "options.html",
+  "ui-common.css",
   "content-styles.css",
 ]) {
   fs.copyFileSync(path.join(extRoot, staticFile), path.join(distDir, staticFile));

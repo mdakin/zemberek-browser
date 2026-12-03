@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Not Defteri — Taslak Düzenleyici</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg-light: #f3f6fb;
+        --bg-dark: #16181b;
+        --card-light: #ffffff;
+        --card-dark: #202226;
+        --field-light: #ffffff;
+        --field-dark: #1b1d21;
+        --fg-light: #1f1f1f;
+        --fg-dark: #e4e6eb;
+        --muted-light: #5f6368;
+        --muted-dark: #9aa0a6;
+        --border-light: #dadce0;
+        --border-dark: #3c4043;
+        --accent-light: #0b57d0;
+        --accent-dark: #a8c7fa;
+        --pill-bg-light: #eef3fc;
+        --pill-bg-dark: #283142;
+
+        --bg: var(--bg-light);
+        --card: var(--card-light);
+        --field: var(--field-light);
+        --fg: var(--fg-light);
+        --muted: var(--muted-light);
+        --border: var(--border-light);
+        --accent: var(--accent-light);
+        --pill-bg: var(--pill-bg-light);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: var(--bg-dark);
+          --card: var(--card-dark);
+          --field: var(--field-dark);
+          --fg: var(--fg-dark);
+          --muted: var(--muted-dark);
+          --border: var(--border-dark);
+          --accent: var(--accent-dark);
+          --pill-bg: var(--pill-bg-dark);
+        }
+      }
+
+      @supports (color: light-dark(white, black)) {
+        :root {
+          --bg: light-dark(var(--bg-light), var(--bg-dark));
+          --card: light-dark(var(--card-light), var(--card-dark));
+          --field: light-dark(var(--field-light), var(--field-dark));
+          --fg: light-dark(var(--fg-light), var(--fg-dark));
+          --muted: light-dark(var(--muted-light), var(--muted-dark));
+          --border: light-dark(var(--border-light), var(--border-dark));
+          --accent: light-dark(var(--accent-light), var(--accent-dark));
+          --pill-bg: light-dark(var(--pill-bg-light), var(--pill-bg-dark));
+        }
+      }
+
+      html[data-theme="light"] {
+        color-scheme: light;
+        --bg: var(--bg-light);
+        --card: var(--card-light);
+        --field: var(--field-light);
+        --fg: var(--fg-light);
+        --muted: var(--muted-light);
+        --border: var(--border-light);
+        --accent: var(--accent-light);
+        --pill-bg: var(--pill-bg-light);
+      }
+
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: var(--bg-dark);
+        --card: var(--card-dark);
+        --field: var(--field-dark);
+        --fg: var(--fg-dark);
+        --muted: var(--muted-dark);
+        --border: var(--border-dark);
+        --accent: var(--accent-dark);
+        --pill-bg: var(--pill-bg-dark);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-block-size: 100vh;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 32px 24px 20px;
+      }
+
+      .workspace {
+        inline-size: min(100%, 840px);
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+        padding: 24px 28px 26px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .doc-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .doc-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .doc-brand svg {
+        color: var(--accent);
+        flex: none;
+      }
+
+      .legend {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      .legend-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .legend-wave {
+        display: inline-block;
+        font-weight: 500;
+        color: var(--fg);
+        text-decoration-line: underline;
+        text-decoration-style: wavy;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3.5px;
+        text-decoration-skip-ink: none;
+      }
+
+      .wave-spell {
+        text-decoration-color: rgba(220, 38, 38, 0.76);
+      }
+
+      .wave-clitic {
+        text-decoration-color: rgba(37, 99, 235, 0.76);
+      }
+
+      .wave-deasc {
+        text-decoration-color: rgba(147, 51, 234, 0.72);
+      }
+
+      .field-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .field-label {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      input[type="text"],
+      textarea {
+        inline-size: 100%;
+        background: var(--field);
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
+        transition: border-color 120ms ease;
+      }
+
+      input[type="text"] {
+        padding: 9px 14px;
+        font-size: 15.5px;
+        font-weight: 500;
+        line-height: 1.9;
+      }
+
+      textarea {
+        padding: 16px 18px;
+        font-size: 16.5px;
+        line-height: 1.75;
+        min-block-size: 260px;
+        max-block-size: 460px;
+        field-sizing: content;
+        resize: vertical;
+      }
+
+      input[type="text"]:focus-visible,
+      textarea:focus-visible {
+        border-color: var(--accent);
+        outline: 2px solid var(--accent);
+        outline-offset: -1px;
+      }
+
+      .demo-toolbar {
+        inline-size: min(100%, 840px);
+        margin-top: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      .demo-toolbar[hidden] {
+        display: none !important;
+      }
+
+      .preset-group {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      button {
+        appearance: none;
+        border: 1px solid var(--border);
+        background: var(--card);
+        color: var(--fg);
+        border-radius: 9999px;
+        padding: 5px 12px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease;
+      }
+
+      button:hover {
+        background: var(--pill-bg);
+        border-color: var(--accent);
+      }
+
+      button[aria-pressed="true"] {
+        background: var(--pill-bg);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .file-warning {
+        inline-size: min(100%, 840px);
+        margin-bottom: 14px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: #fef7e0;
+        color: #5f370e;
+        border: 1px solid #f5d67b;
+        font-size: 13px;
+      }
+
+      .file-warning[hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="file-warning" class="file-warning" hidden>
+      <strong>Not:</strong> Sayfa <code>file://</code> üzerinden açıldı. Chrome eklentilerinin
+      sayfa içi yazım çizgilerini göstermesi için <code>extension-mv3</code> dizininde
+      <code>npm run demo</code> komutunu çalıştırıp <code>http://localhost:4173</code> adresini açın.
+    </div>
+
+    <main class="workspace">
+      <header class="doc-header">
+        <div class="doc-brand">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+          <span>Proje Notları</span>
+        </div>
+
+        <div class="legend" aria-label="Alt çizgi renk açıklaması">
+          <span class="legend-item"><span class="legend-wave wave-spell">Yazım</span> hatası</span>
+          <span class="legend-item"><span class="legend-wave wave-clitic">Ek / bağlaç</span> (-de, mi, ki)</span>
+          <span class="legend-item"><span class="legend-wave wave-deasc">Türkçe karakter</span> / ağız</span>
+        </div>
+      </header>
+
+      <div class="field-group">
+        <label class="field-label" for="doc-subject">Konu</label>
+        <input
+          id="doc-subject"
+          name="konu"
+          type="text"
+          value="Yarın sabahki proje degerlendirme toplantısı hakkında"
+        />
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="doc-body">Metin</label>
+        <textarea id="doc-body" placeholder="Türkçe metninizi buraya yazın…">Yarın sabah kutuphanede buluşup yeni kitablar üzerinde birlikte çalışabiliriz. Herkez hazırlığını tamamladı, bende toplantıya katilicam dedi olurmu?
+
+Sunum öncesinde son raporu dikkatlice konrol edelim ve eksik birşey kalmadığından emin olalım.</textarea>
+      </div>
+    </main>
+
+    <footer id="demo-toolbar" class="demo-toolbar">
+      <div class="preset-group">
+        <span>Senaryo:</span>
+        <button type="button" data-preset="mixed" aria-pressed="true">1. Karışık Hatalar</button>
+        <button type="button" data-preset="ascii" aria-pressed="false">2. ASCII Klavye (Deasciify)</button>
+        <button type="button" data-preset="bilingual" aria-pressed="false">3. Türkçe + İngilizce</button>
+        <button type="button" data-preset="clear" aria-pressed="false">Temizle</button>
+      </div>
+      <div class="preset-group">
+        <button type="button" id="btn-theme">Tema: Otomatik</button>
+        <button type="button" id="btn-hide-bar" title="Kısayol: Alt+H">Çekim Modu (Barı Gizle)</button>
+      </div>
+    </footer>
+
+    <script>
+      (() => {
+        if (window.location.protocol === "file:") {
+          document.getElementById("file-warning").hidden = false;
+        }
+
+        const subjectEl = document.getElementById("doc-subject");
+        const bodyEl = document.getElementById("doc-body");
+        const toolbarEl = document.getElementById("demo-toolbar");
+        const themeBtn = document.getElementById("btn-theme");
+        const hideBarBtn = document.getElementById("btn-hide-bar");
+        const presetBtns = Array.from(document.querySelectorAll("[data-preset]"));
+
+        const PRESETS = {
+          mixed: {
+            subject: "Yarın sabahki proje degerlendirme toplantısı hakkında",
+            body:
+              "Yarın sabah kutuphanede buluşup yeni kitablar üzerinde birlikte çalışabiliriz. Herkez hazırlığını tamamladı, bende toplantıya katilicam dedi olurmu?\n\nSunum öncesinde son raporu dikkatlice konrol edelim ve eksik birşey kalmadığından emin olalım.",
+          },
+          ascii: {
+            subject: "Haftalik urun gelistirme ve tasarim ozeti",
+            body:
+              "Bugun ekip olarak yeni surum uzerinde kapsamli bir degerlendirme yaptik. Ozellikle kullanici arayuzundeki kucuk puruzleri gidermek ve performansi artirmak icin onemli kararlar aldik.\n\nOnumuzdeki hafta tum degisiklikleri yayina almayi planliyoruz.",
+          },
+          bilingual: {
+            subject: "Sprint ozeti ve yayin plani",
+            body:
+              "Yarin sabah yeni surumu konrol edip kullanicilara aciyoruz, bende testlere katilicam.\n\nPlease review the release checklist and verify all deployment metrics before Friday morning.",
+          },
+          clear: {
+            subject: "",
+            body: "",
+          },
+        };
+
+        function setFieldValue(el, text) {
+          el.value = text;
+          el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+        }
+
+        for (const btn of presetBtns) {
+          btn.addEventListener("click", () => {
+            const key = btn.getAttribute("data-preset");
+            const data = PRESETS[key];
+            if (!data) return;
+            for (const b of presetBtns) {
+              b.setAttribute("aria-pressed", String(b === btn));
+            }
+            setFieldValue(subjectEl, data.subject);
+            setFieldValue(bodyEl, data.body);
+            if (key === "clear") {
+              bodyEl.focus();
+            }
+          });
+        }
+
+        const themes = ["auto", "light", "dark"];
+        const themeLabels = {
+          auto: "Tema: Otomatik",
+          light: "Tema: Açık",
+          dark: "Tema: Koyu",
+        };
+        let themeIdx = 0;
+
+        themeBtn.addEventListener("click", () => {
+          themeIdx = (themeIdx + 1) % themes.length;
+          const mode = themes[themeIdx];
+          if (mode === "auto") {
+            document.documentElement.removeAttribute("data-theme");
+          } else {
+            document.documentElement.setAttribute("data-theme", mode);
+          }
+          themeBtn.textContent = themeLabels[mode];
+        });
+
+        function toggleToolbar() {
+          toolbarEl.hidden = !toolbarEl.hidden;
+        }
+
+        hideBarBtn.addEventListener("click", toggleToolbar);
+        window.addEventListener("keydown", (ev) => {
+          if (ev.altKey && (ev.key === "h" || ev.key === "H")) {
+            ev.preventDefault();
+            toggleToolbar();
+          }
+        });
+
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("clean") === "1") {
+          toolbarEl.hidden = true;
+        }
+        const initialTheme = params.get("theme");
+        if (initialTheme === "light" || initialTheme === "dark") {
+          document.documentElement.setAttribute("data-theme", initialTheme);
+          themeIdx = themes.indexOf(initialTheme);
+          themeBtn.textContent = themeLabels[initialTheme];
+        }
+        const initialPreset = params.get("preset");
+        if (initialPreset && PRESETS[initialPreset]) {
+          setFieldValue(subjectEl, PRESETS[initialPreset].subject);
+          setFieldValue(bodyEl, PRESETS[initialPreset].body);
+        }
+      })();
+    </script>
+  </body>
+</html>

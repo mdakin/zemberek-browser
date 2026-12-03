@@ -153,8 +153,9 @@ impl<'a> RuleBasedAnalyzer<'a> {
             return Vec::new();
         }
         let check_circumflex = has_circumflex && !self.ascii_tolerant;
-        let use_compact_exact =
-            !self.ascii_tolerant && !check_circumflex && dynamic.is_none_or(|d| d.stems().is_empty());
+        let use_compact_exact = !self.ascii_tolerant
+            && !check_circumflex
+            && dynamic.is_none_or(|d| !d.has_exact_prefix(search_input));
 
         let static_cand_count = if use_compact_exact {
             self.graph
