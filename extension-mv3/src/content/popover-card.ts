@@ -32,6 +32,8 @@ export function isSessionIgnoredSurface(surface: string): boolean {
 let uiHost: HTMLDivElement | null = null;
 let uiShadow: ShadowRoot | null = null;
 let popoverCard: HTMLDivElement | null = null;
+let toastEl: HTMLDivElement | null = null;
+let toastTimer: number | null = null;
 let activeCardContext: {
   editor: TrackedEditor;
   resolved: ResolvedIssue;
@@ -78,8 +80,32 @@ function ensureShadowUi(): void {
     scheduleHoverCardHide();
   });
 
-  uiShadow.replaceChildren(style, popoverCard);
+  toastEl = document.createElement("div");
+  toastEl.className = "zmbk-toast";
+  toastEl.setAttribute("role", "status");
+  toastEl.setAttribute("aria-live", "polite");
+  toastEl.hidden = true;
+
+  uiShadow.replaceChildren(style, popoverCard, toastEl);
   (document.documentElement || document.body).appendChild(uiHost);
+}
+
+export function showInPageToast(message: string, lang: ResolvedUiLanguage): void {
+  ensureShadowUi();
+  if (!toastEl) return;
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer);
+  }
+  toastEl.lang = lang;
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  toastTimer = window.setTimeout(() => {
+    toastTimer = null;
+    if (toastEl) {
+      toastEl.hidden = true;
+      toastEl.textContent = "";
+    }
+  }, 2200);
 }
 
 export function cancelPendingHoverDwell(): void {

@@ -116,6 +116,10 @@ const TR_MESSAGES = {
   ctxDeasciify: "Türkçe Karakterleri Tamamla (Deasciify)",
   ctxInspectSidePanel: "Yan Panelde İncele",
   ctxOpenSidePanel: "Zemberek Yan Panelini Aç",
+  toastCopiedToClipboard: "Sonuç panoya kopyalandı",
+  toastNoChangesNeeded: "Değişiklik gerekmedi",
+  workerTooLongMax: "Metin çok uzun (en fazla {max} karakter işlenebilir).",
+  workerWasmCapExceeded: "Metin çok uzun (64 KB Wasm sınırı aşıldı).",
 } as const;
 
 export type MessageKey = keyof typeof TR_MESSAGES;
@@ -237,6 +241,10 @@ const EN_MESSAGES: Record<MessageKey, string> = {
   ctxDeasciify: "Restore Turkish Characters (Deasciify)",
   ctxInspectSidePanel: "Inspect in Side Panel",
   ctxOpenSidePanel: "Open Zemberek Side Panel",
+  toastCopiedToClipboard: "Result copied to clipboard",
+  toastNoChangesNeeded: "No changes needed",
+  workerTooLongMax: "Text is too long (up to {max} characters can be processed).",
+  workerWasmCapExceeded: "Text is too long (exceeded 64 KB Wasm buffer limit).",
 };
 
 const TABLES: Record<ResolvedUiLanguage, Record<MessageKey, string>> = {

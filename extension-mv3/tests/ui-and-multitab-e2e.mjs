@@ -650,6 +650,59 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.equal(spEnglishState.issuesHeading, "Suggestions");
   assert.equal(spEnglishState.idleMsg, "No check has been run yet.");
 
+  // Verify right-click APPLY_SELECTION_RESULT on read-only page text copies and shows localized Shadow-DOM toast
+  const readOnlyToastCheck = await evalInSession(
+    cdp,
+    optSession,
+    `(async () => {
+      const tabs = await chrome.tabs.query({});
+      const fixTab = tabs.find((t) => t.url && t.url.startsWith(${JSON.stringify(fixtureUrl)}));
+      if (!fixTab?.id) return { ok: false };
+      await chrome.tabs.sendMessage(fixTab.id, { type: "RECHECK_ALL_EDITORS" });
+      return { tabId: fixTab.id };
+    })()`
+  );
+  if (readOnlyToastCheck.tabId) {
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const p = document.createElement("p");
+        p.id = "zmbk-readonly-sample";
+        p.textContent = "Bugun kitablar cok guzel.";
+        document.body.appendChild(p);
+        document.activeElement?.blur?.();
+        const sel = window.getSelection();
+        const r = document.createRange();
+        r.selectNodeContents(p);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      })()`
+    );
+    const applyResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, {
+        type: "APPLY_SELECTION_RESULT",
+        original: "Bugun kitablar cok guzel.",
+        result: "Bugün kitaplar çok güzel."
+      })`
+    );
+    assert.equal(applyResp?.outcome, "copied");
+    const toastText = await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const toast = document.getElementById("zmbk-assistant-root")?.shadowRoot?.querySelector(".zmbk-toast");
+        const txt = toast && !toast.hidden ? toast.textContent : "";
+        document.getElementById("zmbk-readonly-sample")?.remove();
+        window.getSelection()?.removeAllRanges();
+        return txt;
+      })()`
+    );
+    assert.equal(toastText, "Result copied to clipboard");
+  }
+
   // 4. 10 Concurrent Tabs + Singleton Offscreen Worker + BFCache + < 1.5 ms Warm Port IPC RTT
   const extraTabTargets = [];
   for (let t = 0; t < 9; t++) {

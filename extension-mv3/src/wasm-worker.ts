@@ -1,3 +1,4 @@
+import { formatLocaleNumber, resolveUiLanguage, t } from "./shared/i18n";
 import { isSentenceLikelyTurkish } from "./shared/language-gate";
 import {
   DEFAULT_SETTINGS,
@@ -20,8 +21,11 @@ function assertWithinWorkerTextLimit(
   maxChars: number = LIMITS.WORKER_MAX_TEXT_CHARS
 ): void {
   if (text.length > maxChars) {
+    const lang = resolveUiLanguage(settings.uiLanguage);
     throw new Error(
-      `Metin çok uzun (en fazla ${maxChars.toLocaleString("tr-TR")} karakter işlenebilir).`
+      t(lang, "workerTooLongMax", {
+        max: formatLocaleNumber(maxChars, lang),
+      })
     );
   }
 }
@@ -155,7 +159,7 @@ function checkSingleChunkWithLanguageGate(
     text.length * 3 > client.inputCapacity &&
     utf8Encoder.encode(text).byteLength > client.inputCapacity
   ) {
-    throw new Error("Metin çok uzun (64 KB Wasm sınırı aşıldı).");
+    throw new Error(t(resolveUiLanguage(settings.uiLanguage), "workerWasmCapExceeded"));
   }
 
   if (!ignoreNonTurkish) {

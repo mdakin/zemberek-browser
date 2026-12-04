@@ -20,6 +20,7 @@ import {
   openSuggestionCard,
   scheduleHoverCardHide,
   scheduleHoverCardOpen,
+  showInPageToast,
   type PopoverBridge,
 } from "./content/popover-card";
 import {
@@ -50,7 +51,7 @@ import {
   TYPING_HOVER_LOCK_MS,
   type TrackedEditor,
 } from "./content/types";
-import { resolveUiLanguage } from "./shared/i18n";
+import { resolveUiLanguage, t } from "./shared/i18n";
 import { classifyTextOrthography, hasTurkishDiacritics } from "./shared/language-gate";
 import {
   CHECK_PORT_NAME,
@@ -993,8 +994,15 @@ window.addEventListener("pageshow", (ev) => {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "APPLY_SELECTION_RESULT") {
-    replaceActiveSelectionInPage(String(message.result ?? ""));
-    sendResponse({ ok: true });
+    const original = typeof message.original === "string" ? message.original : undefined;
+    const outcome = replaceActiveSelectionInPage(String(message.result ?? ""), original);
+    const lang = resolveUiLanguage(clientSettings.uiLanguage);
+    if (outcome === "copied") {
+      showInPageToast(t(lang, "toastCopiedToClipboard"), lang);
+    } else if (outcome === "unchanged") {
+      showInPageToast(t(lang, "toastNoChangesNeeded"), lang);
+    }
+    sendResponse({ ok: true, outcome });
     return;
   }
 
@@ -1023,7 +1031,7 @@ async function bootstrapContentScript(): Promise<void> {
   try {
     clientSettings = await loadSettings();
   } catch {
-    // Fall back to DEFAULT_SETTINGS if sync storage is unavailable
+    // Fall back to DEFAULT_SETTINGS if local storage is unavailable
   }
   if (isLiveCheckingAllowed(clientSettings)) {
     observeCandidateEditablesInSubtree(document);

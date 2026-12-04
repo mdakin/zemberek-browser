@@ -547,25 +547,38 @@ function copyTextSafeWithExecFallback(text: string): void {
   }
 }
 
-export function replaceActiveSelectionInPage(resultText: string): void {
+export type SelectionApplyOutcome = "replaced" | "copied" | "unchanged" | "noop";
+
+export function replaceActiveSelectionInPage(
+  resultText: string,
+  originalText?: string
+): SelectionApplyOutcome {
   const active = getDeepActiveElement();
   if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
     const start = active.selectionStart ?? 0;
     const end = active.selectionEnd ?? start;
     if (end > start) {
+      const currentSlice = active.value.slice(start, end);
+      if (currentSlice === resultText) {
+        return "unchanged";
+      }
       replaceTextControlSpan(active, start, end, resultText);
+      return "replaced";
     }
-    return;
+    return "noop";
   }
 
   const sel = window.getSelection();
   if (active instanceof HTMLElement && active.isContentEditable) {
+    if (originalText !== undefined && originalText === resultText) {
+      return "unchanged";
+    }
     let root: HTMLElement = active;
     while (root.parentElement && root.parentElement.isContentEditable) {
       root = root.parentElement;
     }
     replaceContentEditableRange(root, null, resultText);
-    return;
+    return "replaced";
   }
 
   // Native context menus can temporarily move `activeElement` to `<body>` while `Selection` remains inside a `contenteditable`
@@ -574,15 +587,21 @@ export function replaceActiveSelectionInPage(resultText: string): void {
     const anchorEl =
       sel.anchorNode instanceof HTMLElement ? sel.anchorNode : sel.anchorNode?.parentElement ?? null;
     if (anchorEl && anchorEl.isContentEditable) {
+      if (originalText !== undefined && originalText === resultText) {
+        return "unchanged";
+      }
       let root: HTMLElement = anchorEl;
       while (root.parentElement && root.parentElement.isContentEditable) {
         root = root.parentElement;
       }
       replaceContentEditableRange(root, range, resultText);
-      return;
+      return "replaced";
     }
     if (sel.toString().trim().length > 0) {
       copyTextSafeWithExecFallback(resultText);
+      return "copied";
     }
   }
+
+  return "noop";
 }
