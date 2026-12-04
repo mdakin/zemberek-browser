@@ -1,14 +1,14 @@
 # zemberek-browser
 
-Turkish spellchecking, diacritic restoration (*deasciifier*), and contextual text correction for modern browsers — powered by [Zemberek-NLP](https://github.com/ahmetaa/zemberek-nlp) in Rust and WebAssembly.
+Turkish spellchecking, diacritic restoration (*deasciifier*), and contextual text correction for modern browsers — powered by [Zemberek-NLP](https://github.com/ahmetaa/zemberek-nlp) and [`zemberek-rs`](https://github.com/mdakin/zemberek-rs) in Rust and WebAssembly.
 
 ## Overview
 
-| Directory | Component | Highlights |
+| Directory / Repo | Component | Highlights |
 | :--- | :--- | :--- |
 | **[`extension-mv3/`](extension-mv3/)** | **Zemberek Türkçe Asistan** (Chrome MV3, `v0.2.17`) | 100% offline writing assistant (`TR` / `EN` UI) for Chrome, Edge, and Brave |
 | **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`, `v2.0.1`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`3.36 MB`) |
-| **[`crates/`](crates/)** | **Rust + WebAssembly Engine** (`#![no_std]`) | Zero-dependency Turkish NLP engine (`379 KiB` gzipped `.wasm`) |
+| **[`mdakin/zemberek-rs`](https://github.com/mdakin/zemberek-rs)** | **Rust + WebAssembly Engine** (`#![no_std]`, `v0.2.0`) | Standalone zero-dependency Turkish NLP engine (`379 KiB` gzipped `.wasm` + `@zemberek/wasm`) |
 
 ---
 
@@ -27,11 +27,8 @@ A modern Turkish spellcheck dictionary compiled from Zemberek's lexicon, 5–6 m
 - **Modern & Complex Agglutinative Coverage:** **99.92% recall** on modern formal Turkish and **95.98% recall** on `>=4`-suffix complex Turkish words (`farkındalık`, `sürdürülebilirlik`, `ünvan`, `ciddî`, `değiştiremiyordum`, `gerçekleştirmenizde`, apostrophized proper nouns) while catching joined clitic errors (`hemde` → `hem de`, `herneyse` → `her neyse`, `kitablar` → `kitaplar`).
 - **Broad Compatibility:** Produces both Chromium `tr-TR-5-0.bdic` and standard `tr-TR.aff` + `tr-TR.dic` files for Hunspell, LibreOffice, macOS `AppleSpell`, and Firefox.
 
-### 3. Rust + WebAssembly Engine — [`crates/`](crates/)
-Nine `#![no_std]` Rust crates sharing zero-copy `.zmbk` binary model packs across all open browser tabs:
-- **Core & Morphology (`zemberek-core`, `zemberek-tok`, `zemberek-morph`, `zemberek-pack`):** Turkish phonology, tokenizer, sentence segmenter, and materialized Byte-FST analyzer (`276k tok/s`).
-- **Context Models (`zemberek-disambig`, `zemberek-spell`, `zemberek-deasc`, `zemberek-norm`):** Trigram Viterbi disambiguator, stem+ending spellchecker, 2-pass SOV deasciifier, and contextual sentence normalizer.
-- **Browser Worker (`zemberek-wasm`):** Streaming `.zmbk` loader and UTF-16 DOM offset ABI (`0.50 ms` per 20-word paragraph, `4.50 MiB` Core Lite Wasm RAM).
+### 3. Rust + WebAssembly Engine — [`mdakin/zemberek-rs`](https://github.com/mdakin/zemberek-rs)
+The underlying `#![no_std]` Rust crates (`zemberek-core`, `zemberek-tok`, `zemberek-pack`, `zemberek-morph`, `zemberek-disambig`, `zemberek-spell`, `zemberek-deasc`, `zemberek-norm`, `zemberek-wasm`), `.zmbk` exporter, and `@zemberek/wasm` SDK now live in the standalone **[`mdakin/zemberek-rs`](https://github.com/mdakin/zemberek-rs)** repository.
 
 ---
 
@@ -39,22 +36,21 @@ Nine `#![no_std]` Rust crates sharing zero-copy `.zmbk` binary model packs acros
 
 ### Build & Test the Chrome Extension
 ```bash
-# 1. Download prebuilt .zmbk model packs
+# 1. Download prebuilt zemberek_wasm.wasm and .zmbk model packs from mdakin/zemberek-rs
 ./tools/fetch_packs.sh
 
-# 2. Compile the WebAssembly engine & run V8 checks
-cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm
-node tools/verify_wasm.mjs
-
-# 3. Bundle the MV3 extension into extension-mv3/dist/ and run E2E tests
+# 2. Bundle the MV3 extension into extension-mv3/dist/ and run Headless Chromium E2E tests
 cd extension-mv3
 npm install
 npm run typecheck && npm run build && npm test
 ```
+*(If you are developing against a local [`../zemberek-rs`](https://github.com/mdakin/zemberek-rs) checkout, `extension-mv3/scripts/build.mjs` also accepts `ZEMBEREK_RS_DIR` / `ZEMBEREK_WASM_PATH`.)*
+
 To try it in Chrome, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension-mv3/dist`.
 
 ### Verify the Hunspell / Chromium Dictionary
 ```bash
+./tools/fetch_packs.sh
 cd hunspell-tr
 ./verify_all.sh
 ```

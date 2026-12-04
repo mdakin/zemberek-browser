@@ -1,3 +1,4 @@
+// Canonical upstream SDK: @zemberek/wasm (https://github.com/mdakin/zemberek-rs/tree/main/packages/wasm)
 export type IssueCategory = "spelling" | "clitic" | "deasc";
 
 export type CircumflexOption = "none" | "disambiguation" | "full";

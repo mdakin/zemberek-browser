@@ -6,7 +6,10 @@ import { writeExtensionIcons } from "./generate-icons.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const extRoot = path.resolve(__dirname, "..");
-const rsRoot = path.resolve(extRoot, "..");
+const repoRoot = path.resolve(extRoot, "..");
+const siblingRsRoot = process.env.ZEMBEREK_RS_DIR
+  ? path.resolve(process.env.ZEMBEREK_RS_DIR)
+  : path.resolve(repoRoot, "../zemberek-rs");
 const distDir = path.join(extRoot, "dist");
 
 fs.rmSync(distDir, { recursive: true, force: true });
@@ -62,20 +65,29 @@ for (const staticFile of [
   fs.copyFileSync(path.join(extRoot, staticFile), path.join(distDir, staticFile));
 }
 
-// 5. Copy compiled Wasm binary + Studio .zmbk zero-copy pack
+// 5. Copy compiled Wasm binary + Studio .zmbk zero-copy pack (from zemberek-rs or ./tools/fetch_packs.sh)
 const wasmCandidates = [
-  path.join(rsRoot, "target/wasm32-unknown-unknown/wasm-release/zemberek_wasm.wasm"),
-  path.join(rsRoot, "target/wasm32-unknown-unknown/release/zemberek_wasm.wasm"),
-];
+  process.env.ZEMBEREK_WASM_PATH,
+  path.join(repoRoot, "testdata/zemberek_wasm.wasm"),
+  path.join(siblingRsRoot, "target/wasm32-unknown-unknown/wasm-release/zemberek_wasm.wasm"),
+  path.join(siblingRsRoot, "target/wasm32-unknown-unknown/release/zemberek_wasm.wasm"),
+].filter(Boolean);
 const wasmSrc = wasmCandidates.find((p) => fs.existsSync(p));
 if (!wasmSrc) {
-  throw new Error("Missing zemberek_wasm.wasm — run cargo build --profile wasm-release first");
+  throw new Error("Missing zemberek_wasm.wasm — run ../tools/fetch_packs.sh (or build in ../zemberek-rs) first");
 }
 fs.copyFileSync(wasmSrc, path.join(distDir, "zemberek_wasm.wasm"));
 
-const studioPackSrc = path.join(rsRoot, "testdata/zemberek_step2.zmbk");
-if (!fs.existsSync(studioPackSrc)) {
-  throw new Error("Missing testdata/zemberek_step2.zmbk — run ./tools/fetch_packs.sh first");
+const studioPackCandidates = [
+  process.env.ZEMBEREK_STUDIO_PACK_PATH,
+  path.join(repoRoot, "testdata/zemberek_studio.zmbk"),
+  path.join(repoRoot, "testdata/zemberek_step2.zmbk"),
+  path.join(siblingRsRoot, "testdata/zemberek_studio.zmbk"),
+  path.join(siblingRsRoot, "testdata/zemberek_step2.zmbk"),
+].filter(Boolean);
+const studioPackSrc = studioPackCandidates.find((p) => fs.existsSync(p));
+if (!studioPackSrc) {
+  throw new Error("Missing zemberek_studio.zmbk — run ../tools/fetch_packs.sh first");
 }
 fs.copyFileSync(studioPackSrc, path.join(distDir, "zemberek_studio.zmbk"));
 

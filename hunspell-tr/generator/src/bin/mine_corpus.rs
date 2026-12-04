@@ -427,8 +427,25 @@ fn main() {
     fs::create_dir_all(&out_dir).expect("create lexicon_mining dir");
 
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let lite_pack_path = manifest_dir.join("../../testdata/zemberek_lite.zmbk");
-    let studio_pack_path = manifest_dir.join("../../extension-mv3/dist/zemberek_studio.zmbk");
+    let lite_pack_path = {
+        let local = manifest_dir.join("../../testdata/zemberek_lite.zmbk");
+        if local.exists() {
+            local
+        } else {
+            manifest_dir.join("../../../zemberek-rs/testdata/zemberek_lite.zmbk")
+        }
+    };
+    let studio_pack_path = {
+        let dist_pack = manifest_dir.join("../../extension-mv3/dist/zemberek_studio.zmbk");
+        let td_pack = manifest_dir.join("../../testdata/zemberek_studio.zmbk");
+        if dist_pack.exists() {
+            dist_pack
+        } else if td_pack.exists() {
+            td_pack
+        } else {
+            manifest_dir.join("../../../zemberek-rs/testdata/zemberek_step2.zmbk")
+        }
+    };
 
     let lite_aligned = read_aligned_pack(&lite_pack_path);
     let lite_pack = ZmbkPack::parse(pack_slice(&lite_aligned), true).expect("parse lite zmbk");
