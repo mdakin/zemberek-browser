@@ -93,20 +93,22 @@ export function createDraftStorageController(maxChars: number): DraftStorageCont
       }, LIMITS.DRAFT_SAVE_DEBOUNCE_MS);
     },
 
-    saveImmediate(rawValue: string): Promise<void> {
+    async saveImmediate(rawValue: string): Promise<void> {
       cancelPending();
-      return chrome.storage.local
-        .set({ [SCRATCH_DRAFT_KEY]: clamp(rawValue) })
-        .then(() => undefined)
-        .catch(() => undefined);
+      try {
+        await chrome.storage.local.set({ [SCRATCH_DRAFT_KEY]: clamp(rawValue) });
+      } catch {
+        // Ignore transient quota errors
+      }
     },
 
-    clear(): Promise<void> {
+    async clear(): Promise<void> {
       cancelPending();
-      return chrome.storage.local
-        .remove(SCRATCH_DRAFT_KEY)
-        .then(() => undefined)
-        .catch(() => undefined);
+      try {
+        await chrome.storage.local.remove(SCRATCH_DRAFT_KEY);
+      } catch {
+        // Ignore transient storage errors
+      }
     },
 
     async loadRaw(): Promise<string | undefined> {

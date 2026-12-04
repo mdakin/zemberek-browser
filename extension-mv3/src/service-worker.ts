@@ -77,50 +77,71 @@ async function ensureOffscreenReady(): Promise<void> {
   }
 }
 
-let contextMenuQueue: Promise<void> = Promise.resolve();
+let activeContextMenuSync: Promise<void> | null = null;
+let queuedContextMenuLang: ResolvedUiLanguage | undefined;
+let hasQueuedContextMenuSync = false;
 
-function setupContextMenus(lang?: ResolvedUiLanguage): Promise<void> {
-  const run = async (): Promise<void> => {
-    const resolved = lang ?? resolveUiLanguage((await loadSettings()).uiLanguage);
-    await chrome.contextMenus.removeAll();
-    const ignoreLastErr = () => {
-      void chrome.runtime.lastError;
-    };
-    chrome.contextMenus.create(
-      {
-        id: MENU_NORMALIZE,
-        title: t(resolved, "ctxNormalize"),
-        contexts: ["selection"],
-      },
-      ignoreLastErr
-    );
-    chrome.contextMenus.create(
-      {
-        id: MENU_DEASCIIFY,
-        title: t(resolved, "ctxDeasciify"),
-        contexts: ["selection"],
-      },
-      ignoreLastErr
-    );
-    chrome.contextMenus.create(
-      {
-        id: MENU_INSPECT_SIDEPANEL,
-        title: t(resolved, "ctxInspectSidePanel"),
-        contexts: ["selection"],
-      },
-      ignoreLastErr
-    );
-    chrome.contextMenus.create(
-      {
-        id: MENU_OPEN_SIDEPANEL,
-        title: t(resolved, "ctxOpenSidePanel"),
-        contexts: ["page", "editable"],
-      },
-      ignoreLastErr
-    );
+async function applyContextMenusOnce(lang?: ResolvedUiLanguage): Promise<void> {
+  const resolved = lang ?? resolveUiLanguage((await loadSettings()).uiLanguage);
+  await chrome.contextMenus.removeAll();
+  const ignoreLastErr = () => {
+    void chrome.runtime.lastError;
   };
-  contextMenuQueue = contextMenuQueue.then(run, run);
-  return contextMenuQueue;
+  chrome.contextMenus.create(
+    {
+      id: MENU_NORMALIZE,
+      title: t(resolved, "ctxNormalize"),
+      contexts: ["selection"],
+    },
+    ignoreLastErr
+  );
+  chrome.contextMenus.create(
+    {
+      id: MENU_DEASCIIFY,
+      title: t(resolved, "ctxDeasciify"),
+      contexts: ["selection"],
+    },
+    ignoreLastErr
+  );
+  chrome.contextMenus.create(
+    {
+      id: MENU_INSPECT_SIDEPANEL,
+      title: t(resolved, "ctxInspectSidePanel"),
+      contexts: ["selection"],
+    },
+    ignoreLastErr
+  );
+  chrome.contextMenus.create(
+    {
+      id: MENU_OPEN_SIDEPANEL,
+      title: t(resolved, "ctxOpenSidePanel"),
+      contexts: ["page", "editable"],
+    },
+    ignoreLastErr
+  );
+}
+
+async function setupContextMenus(lang?: ResolvedUiLanguage): Promise<void> {
+  if (activeContextMenuSync) {
+    queuedContextMenuLang = lang;
+    hasQueuedContextMenuSync = true;
+    await activeContextMenuSync;
+    return;
+  }
+  activeContextMenuSync = (async () => {
+    try {
+      await applyContextMenusOnce(lang);
+      while (hasQueuedContextMenuSync) {
+        const nextLang = queuedContextMenuLang;
+        hasQueuedContextMenuSync = false;
+        queuedContextMenuLang = undefined;
+        await applyContextMenusOnce(nextLang);
+      }
+    } finally {
+      activeContextMenuSync = null;
+    }
+  })();
+  await activeContextMenuSync;
 }
 
 // ============================================================================

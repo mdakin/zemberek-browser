@@ -1,6 +1,6 @@
 {
   "name": "zemberek-extension-mv3",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "private": true,
   "type": "module",
   "description": "Zemberek Turkish Writing Assistant — Chrome Manifest V3 Extension powered by Zero-Copy Rust/WebAssembly",

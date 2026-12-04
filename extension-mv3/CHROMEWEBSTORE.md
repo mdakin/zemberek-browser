@@ -99,6 +99,7 @@ Nothing you type or select ever leaves your browser. All linguistic analysis run
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.17 | 2026-12-04 | Added localized Shadow-DOM confirmation toast for right-click `Düzelt` / `Deasciify` on read-only page selections (`Result copied to clipboard` / `No changes needed`), localized Wasm worker size-limit errors, and standardized async/await helpers across MV3 modules. | Draft |
 | 0.2.16 | 2026-12-04 | Added full Turkish + English (`tr` / `en`) localization: Chrome `_locales/` (`__MSG_extName__`, `__MSG_extDescription__`) for dual-language CWS Store Listings and live in-app `Auto (Browser Language) / Türkçe / English` selector in Settings covering Popup, Side Panel, Options, suggestion popover card, and right-click context menus. | Draft |
 | 0.2.15 | 2026-12-04 | Migrated all settings and personal dictionary storage from `chrome.storage.sync` to strictly on-device `chrome.storage.local` (`0` bytes off-device transmission, zero sync quota throttling) and aligned `PRIVACY.md` and CWS disclosures. | Draft |
 | 0.2.14 | 2026-12-04 | Added toggleable Turkish special-character quick-insert bar (`ç ğ ı ö ş ü` / `Ç Ğ İ Ö Ş Ü`, no circumflexes, `Ctrl+Z` undo preserved, synced across Popup and Side Panel via `çğ` button) and simplified the `440×280` Small Promo Tile. | Draft |
