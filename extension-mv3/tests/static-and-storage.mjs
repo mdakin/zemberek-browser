@@ -26,6 +26,19 @@ export function verifyStaticMv3Compliance() {
     fs.existsSync(path.join(distDir, "ui-common.css")),
     "Shared ui-common.css must be copied into dist/"
   );
+  assert.ok(
+    fs.existsSync(path.join(distDir, "zemberek_studio.zmbk")),
+    "Studio pack must be present in dist/"
+  );
+  assert.ok(
+    !fs.existsSync(path.join(distDir, "zemberek_lite.zmbk")),
+    "Redundant zemberek_lite.zmbk must not be bundled in dist/"
+  );
+  const swJs = fs.readFileSync(path.join(distDir, "service-worker.js"), "utf8");
+  assert.ok(
+    swJs.includes("zmbk-inspect-sidepanel") && /Yan Panelde (?:İ|\\u0130)ncele/.test(swJs),
+    "service-worker.js must register the 'Yan Panelde İncele' context menu item"
+  );
 
   for (const htmlName of ["offscreen.html", "popup.html", "sidepanel.html", "options.html"]) {
     const html = fs.readFileSync(path.join(distDir, htmlName), "utf8");

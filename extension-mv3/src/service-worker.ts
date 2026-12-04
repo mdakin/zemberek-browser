@@ -1,4 +1,10 @@
-import { DEFAULT_SETTINGS, LIMITS, type ExtensionSettings } from "./shared/protocol";
+import {
+  DEFAULT_SETTINGS,
+  LIMITS,
+  SIDEPANEL_PENDING_INSPECT_KEY,
+  type ExtensionSettings,
+  type PendingSidePanelInspect,
+} from "./shared/protocol";
 import {
   addWordToDictionary,
   loadSettings,
@@ -9,6 +15,7 @@ import {
 
 const MENU_NORMALIZE = "zmbk-normalize-selection";
 const MENU_DEASCIIFY = "zmbk-deasciify-selection";
+const MENU_INSPECT_SIDEPANEL = "zmbk-inspect-sidepanel";
 const MENU_OPEN_SIDEPANEL = "zmbk-open-sidepanel";
 const SESSION_LOCK_KEY = "zmbk_offscreen_lock";
 
@@ -89,6 +96,14 @@ async function setupContextMenus(): Promise<void> {
   );
   chrome.contextMenus.create(
     {
+      id: MENU_INSPECT_SIDEPANEL,
+      title: "Yan Panelde İncele",
+      contexts: ["selection"],
+    },
+    ignoreLastErr
+  );
+  chrome.contextMenus.create(
+    {
       id: MENU_OPEN_SIDEPANEL,
       title: "Zemberek Yan Panelini Aç",
       contexts: ["page", "editable"],
@@ -131,12 +146,37 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  (async () => {
-    if (info.menuItemId === MENU_OPEN_SIDEPANEL && tab) {
-      await chrome.sidePanel.open({ windowId: tab.windowId });
-      return;
-    }
+  // Call sidePanel.open synchronously on the first turn so the transient user gesture is preserved
+  if (info.menuItemId === MENU_OPEN_SIDEPANEL && tab) {
+    void chrome.sidePanel
+      .open({ windowId: tab.windowId })
+      .catch((err) => console.warn("[Zemberek SW] sidePanel.open error:", err));
+    return;
+  }
 
+  if (info.menuItemId === MENU_INSPECT_SIDEPANEL && tab) {
+    const openTask = chrome.sidePanel.open({ windowId: tab.windowId });
+    const selectedText = (info.selectionText ?? "")
+      .trim()
+      .slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
+    const payload: PendingSidePanelInspect = {
+      id: Date.now(),
+      text: selectedText,
+    };
+    (async () => {
+      await chrome.storage.local.set({
+        zmbk_scratch_draft: selectedText,
+        [SIDEPANEL_PENDING_INSPECT_KEY]: payload,
+      });
+      await openTask;
+      await chrome.runtime
+        .sendMessage({ type: "SIDEPANEL_INSPECT_TEXT", payload })
+        .catch(() => null);
+    })().catch((err) => console.warn("[Zemberek SW] inspect sidepanel error:", err));
+    return;
+  }
+
+  (async () => {
     const selected = info.selectionText?.trim();
     if (!selected || !tab?.id) return;
 

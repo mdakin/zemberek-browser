@@ -1,6 +1,5 @@
 import {
   LIMITS,
-  type EngineProfile,
   type ExtensionSettings,
   type FieldScope,
 } from "./shared/protocol";
@@ -8,7 +7,6 @@ import { isValidCustomDictionaryWord, normalizeDomainEntry } from "./shared/stor
 import { broadcastRecheckToTabs, renderChipList } from "./shared/ui-helpers";
 import type { CircumflexOption } from "./wasm/zemberek-client";
 
-const profileSelect = document.getElementById("opt-profile") as HTMLSelectElement;
 const fieldScopeSelect = document.getElementById("opt-field-scope") as HTMLSelectElement;
 const circumflexSelect = document.getElementById("opt-circumflex") as HTMLSelectElement;
 const ignoreNonTrCheckbox = document.getElementById("opt-ignore-non-tr") as HTMLInputElement;
@@ -81,7 +79,6 @@ function renderDisabledDomainChips(domains: readonly string[]): void {
 }
 
 function syncSettingsControls(s: ExtensionSettings): void {
-  profileSelect.value = s.engineProfile;
   fieldScopeSelect.value = s.fieldScope;
   circumflexSelect.value = s.circumflexMode;
   ignoreNonTrCheckbox.checked = s.ignoreNonTurkish;
@@ -180,10 +177,6 @@ bindImeSafeEnter(dictInput, submitNewWord);
 
 btnAddDomain.addEventListener("click", () => void submitNewDomain());
 bindImeSafeEnter(domainInput, submitNewDomain);
-
-profileSelect.addEventListener("change", () => {
-  void persistSettings({ engineProfile: profileSelect.value as EngineProfile });
-});
 
 fieldScopeSelect.addEventListener("change", () => {
   void persistSettings({ fieldScope: fieldScopeSelect.value as FieldScope });

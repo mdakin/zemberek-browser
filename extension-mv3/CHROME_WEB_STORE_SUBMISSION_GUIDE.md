@@ -1,6 +1,6 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
-**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.12`, Manifest V3)  
+**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.13`, Manifest V3)  
 **Extension Directory:** `extension-mv3/`  
 **Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
@@ -41,11 +41,11 @@ Before touching the dashboard, understand the **four specific triggers** in `Zem
    - Requesting all-site `host_permissions` automatically routes your first submission to **in-depth manual human review** (`3–7` business days instead of `<24` hours).
    - **How to pass on the first try:** Inline writing assistants (like LanguageTool and Grammarly) *legitimately* require all-site content scripts because users write Turkish in arbitrary forms, CMS editors, webmail, and forums. Your permission justification and **Reviewer Notes** must explicitly state that DOM inspection is restricted to editable fields (`<textarea>`, `<input>`, `contenteditable`) and `https://docs.google.com/*` is excluded in favor of the Side Panel.
    - *(Optional alternative only if you do NOT want automatic inline underlines: dropping `host_permissions` + `content_scripts` and injecting only on click via `activeTab` skips broad-host review, **but breaks automatic inline red/blue squiggles while browsing**. Keep `host_permissions` and justify it clearly as shown in Step 6.)*
-2. **`'wasm-unsafe-eval'` CSP + Bundled `.wasm` (`926 KB` / `339 KiB` gzipped) + Binary `.zmbk` Models (`26.15 MiB`):**
-   - CWS strictly forbids **remotely hosted code** and **obfuscated code**. Sometimes junior reviewers see `'wasm-unsafe-eval'` or large `.zmbk` binary blobs and mistake them for obfuscated logic or remote payloads.
+2. **`'wasm-unsafe-eval'` CSP + Bundled `.wasm` (`1,007 KiB` / `379 KiB` gzipped) + Binary `.zmbk` Model (`22.8 MiB`):**
+   - CWS strictly forbids **remotely hosted code** and **obfuscated code**. Sometimes junior reviewers see `'wasm-unsafe-eval'` or a `.zmbk` binary model file and mistake them for obfuscated logic or remote payloads.
    - **How to pass on the first try:**
      - In the dashboard's *"Are you using remote code?"* question, select **"No"** (`'wasm-unsafe-eval'` only allows instantiating the locally packaged `zemberek_wasm.wasm`; `connect-src 'self'` blocks every external network request).
-     - Paste the ready-made **Reviewer Notes** block (Step 7) linking the public Rust workspace (`https://github.com/mdakin/zemberek-browser`) and explaining that `zemberek_lite.zmbk` (`3.35 MiB`) and `zemberek_studio.zmbk` (`22.8 MiB`) are static read-only Turkish lexicon/language-model lookup tables, not executable code.
+     - Paste the ready-made **Reviewer Notes** block (Step 7) linking the public Rust workspace (`https://github.com/mdakin/zemberek-browser`) and explaining that `zemberek_studio.zmbk` (`22.8 MiB`) is a static read-only Turkish lexicon/language-model lookup table, not executable code.
 3. **`chrome.storage.sync` Consistency Across Code, Form, and `PRIVACY.md`:**
    - `src/shared/storage.ts` saves user settings (`zmbk_settings`) and user-added custom dictionary words (`zmbk_dict_*`) via `chrome.storage.sync` (with local overflow in `chrome.storage.local`), while scratchpad text (`zmbk_scratch_draft`) stays strictly in `chrome.storage.local` on-device.
    - Because `PRIVACY.md` and `CHROMEWEBSTORE.md` both state clearly that **no typed page text or personal data is collected by the developer** and only user preferences/custom words use Chrome's built-in `chrome.storage.sync`, your privacy form and policy match 100%.
@@ -133,7 +133,7 @@ unzip -l "$OUT_ZIP"
 ls -lh "$OUT_ZIP"
 ```
 
-Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.js`, `offscreen.html`, `zemberek_wasm.wasm`, `zemberek_lite.zmbk`, `zemberek_studio.zmbk`, and `icons/icon-128.png` directly at the root with no extra dev files.
+Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.js`, `offscreen.html`, `zemberek_wasm.wasm`, `zemberek_studio.zmbk`, and `icons/icon-128.png` directly at the root with no extra dev files.
 
 ---
 
@@ -173,7 +173,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
 
      NASIL KULLANILIR
      1. Herhangi bir web sitesinde yazı yazarken renkli dalgalı çizgilerin üzerine gelin ve önerilen düzeltmeyi tek tıkla uygulayın (istediğiniz an Ctrl+Z ile geri alabilirsiniz).
-     2. Seçili metinleri sağ tıklama menüsündeki Zemberek seçenekleriyle anında düzeltin veya Türkçe karakterlerini tamamlayın.
+     2. Seçili metinleri sağ tıklama menüsündeki Zemberek seçenekleriyle anında düzeltin, Türkçe karakterlerini tamamlayın veya "Yan Panelde İncele" ile doğrudan Yan Panel Stüdyosu'na gönderip ayrıntılı inceleyin.
      3. Uzun metinler, Google Docs veya biçimbilimsel çözümleme için araç çubuğundaki Zemberek simgesinden Yan Panel Stüdyosu'nu açın.
 
      GİZLİLİK GÜVENCESİ
@@ -209,11 +209,11 @@ Checks and corrects Turkish spelling, clitic spacing (-de/-da, mi, ki), and miss
   ```
 - **`storage` justification:**
   ```text
-  Stores the user's extension preferences (checking mode, circumflex rules), personal custom Turkish dictionary words (via chrome.storage.sync with chrome.storage.local overflow), and local side-panel scratchpad draft (via chrome.storage.local).
+  Stores the user's extension preferences (field scope, per-site toggles, circumflex rules), personal custom Turkish dictionary words (via chrome.storage.sync with chrome.storage.local overflow), and local side-panel scratchpad draft (via chrome.storage.local).
   ```
 - **`contextMenus` justification:**
   ```text
-  Adds right-click context menu commands ("Zemberek ile Düzelt" / Turkish character restoration) when the user selects editable or page text.
+  Adds right-click context menu commands allowing users to normalize selected text, restore missing Turkish characters, or open and inspect selected text directly in the Zemberek Side Panel.
   ```
 - **`activeTab` justification:**
   ```text
@@ -231,7 +231,7 @@ Checks and corrects Turkish spelling, clitic spacing (-de/-da, mi, ki), and miss
 #### 6.3 Remote Code Question
 - **Question:** *"Are you using remote code?"*
 - **Select:** **`No, I am not using Remote code`**
-  > **Why "No":** Every byte of JavaScript (`service-worker.js`, `content-script.js`, `offscreen.js`, `wasm-worker.js`), WebAssembly (`zemberek_wasm.wasm`), and linguistic data (`zemberek_lite.zmbk`, `zemberek_studio.zmbk`) is bundled inside the uploaded ZIP, and `connect-src 'self'` prevents external fetches. Selecting *"Yes"* on Manifest V3 without a special policy exemption causes automatic rejection.
+  > **Why "No":** Every byte of JavaScript (`service-worker.js`, `content-script.js`, `offscreen.js`, `wasm-worker.js`), WebAssembly (`zemberek_wasm.wasm`), and linguistic data (`zemberek_studio.zmbk`) is bundled inside the uploaded ZIP, and `connect-src 'self'` prevents external fetches. Selecting *"Yes"* on Manifest V3 without a special policy exemption causes automatic rejection.
 
 #### 6.4 Data Usage & Mandatory Certifications
 - **What user data do you plan to collect from users now or in the future?**
@@ -255,7 +255,7 @@ In the **Privacy Practices** (or submission confirmation) **Additional Notes / T
 1. Source Code & Binary Assets:
    - Full public source repository: https://github.com/mdakin/zemberek-browser
    - `zemberek_wasm.wasm` (1,007 KiB raw / 379 KiB gzipped) is compiled deterministically from the zero-dependency Rust workspace (`crates/zemberek-*`) using `cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm`. `'wasm-unsafe-eval'` in `content_security_policy` is used solely to instantiate this bundled local WebAssembly module (required by Chrome MV3 for local Wasm).
-   - `zemberek_lite.zmbk` (3.35 MiB) and `zemberek_studio.zmbk` (22.8 MiB) are static, read-only binary Turkish morphological lexicon and trigram language-model lookup tables (NOT executable code).
+   - `zemberek_studio.zmbk` (22.8 MiB) is a static, read-only binary Turkish morphological lexicon and trigram language-model lookup table (NOT executable code).
    - `connect-src 'self'; object-src 'none'` strictly blocks all outbound network requests and plugin embeds; zero user data leaves the browser.
 
 2. Quick 30-Second Functional Verification:
