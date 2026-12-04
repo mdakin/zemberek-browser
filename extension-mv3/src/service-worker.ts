@@ -6,6 +6,8 @@ import {
   type PendingSidePanelInspect,
 } from "./shared/protocol";
 import {
+  SETTINGS_KEY,
+  USER_DICT_KEY,
   addWordToDictionary,
   loadSettings,
   loadUserDictionary,
@@ -134,10 +136,10 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  // Ignore session lock toggles and scratchpad draft saves (`zmbk_scratch_draft`) so typing in
+  // Ignore session lock, scratchpad draft, and sidepanel inspect payloads so typing in
   // Side Panel / Popup never wakes the Service Worker or invalidates Wasm caches across open tabs.
-  if (areaName === "session") return;
-  if (areaName === "local" && !("zmbk_dict_overflow" in changes)) return;
+  if (areaName !== "local") return;
+  if (!(SETTINGS_KEY in changes) && !(USER_DICT_KEY in changes)) return;
   (async () => {
     if (await hasOffscreenDocument()) {
       await pushStateToOffscreen();

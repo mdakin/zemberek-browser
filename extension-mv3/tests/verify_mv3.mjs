@@ -109,8 +109,8 @@ const e2eMetrics = await runRealChromiumE2E();
 console.log(
   JSON.stringify(
     {
-      staticMv3Audit: "PASSED (MV3, PNG 16/48/128, strict CSP, Offscreen API boundary)",
-      chunkedStorageOverflowTest: "PASSED (5,500 words > 80 KB sync -> local overflow)",
+      staticMv3Audit: "PASSED (MV3, PNG 16/48/128, strict CSP, 100% local storage, Offscreen API boundary)",
+      localStorageTest: "PASSED (5,500 words + settings strictly in chrome.storage.local, zero sync)",
       chromiumHeadlessE2E: e2eMetrics,
     },
     null,

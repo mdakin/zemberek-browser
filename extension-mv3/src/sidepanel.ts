@@ -4,7 +4,7 @@ import {
   type ExtensionSettings,
   type PendingSidePanelInspect,
 } from "./shared/protocol";
-import { parseSettings } from "./shared/storage";
+import { SETTINGS_KEY, parseSettings } from "./shared/storage";
 import {
   createCopyFeedbackController,
   createDraftStorageController,
@@ -432,12 +432,12 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "sync" && changes.zmbk_settings?.newValue) {
-    const parsed = parseSettings(changes.zmbk_settings.newValue as Partial<ExtensionSettings>);
+  if (areaName !== "local") return;
+  if (changes[SETTINGS_KEY]?.newValue) {
+    const parsed = parseSettings(changes[SETTINGS_KEY].newValue as Partial<ExtensionSettings>);
     charBar.setVisible(parsed.showCharBar);
-    return;
   }
-  if (areaName === "local" && changes[SIDEPANEL_PENDING_INSPECT_KEY]?.newValue) {
+  if (changes[SIDEPANEL_PENDING_INSPECT_KEY]?.newValue) {
     void applyInspectPayload(
       changes[SIDEPANEL_PENDING_INSPECT_KEY].newValue as PendingSidePanelInspect
     );

@@ -62,7 +62,7 @@ Tarayıcıda aynı anda birden fazla yazım denetleyicisi (Chrome'un yerleşik H
    - İngilizce metinlerde Zemberek hiçbir alt çizgi üretmediği için İngilizce odaklı eklentilerle (ör. Grammarly) çakışmaz. Türkçe metinlerde ise `spellcheck="false"` sinyaline uymayıp kendi özel katmanını çizen başka bir eklenti açıksa, ilgili sitede diğer eklentiyi kapatmak görsel çakışmayı önler.
 4. **Özel Sözlük Sınırı (`Özel Sözlük` vs. Chrome `Custom Dictionary.txt`):**
    - Chrome WebExtension güvenlik modeli eklentilerin tarayıcının dahili `Custom Dictionary.txt` dosyasına erişmesine izin vermez.
-   - Zemberek'e eklediğiniz kelimeler `chrome.storage.sync` (80 KB üzeri sözlüklerde otomatik `chrome.storage.local` taşma desteği) üzerinde saklanır ve Wasm çalışma zamanındaki `DynamicStemTrie` yapısına eklenir; böylece eklediğiniz özel isimler tüm Türkçe çekim ve kesme ekleriyle (`Gökbörü` → `Gökbörü'de`, `Gökbörü'nün`) otomatik tanınır.
+   - Zemberek'e eklediğiniz kelimeler yalnızca kendi cihazınızdaki `chrome.storage.local` alanında saklanır (buluta gönderilmez) ve Wasm çalışma zamanındaki `DynamicStemTrie` yapısına eklenir; böylece eklediğiniz özel isimler tüm Türkçe çekim ve kesme ekleriyle (`Gökbörü` → `Gökbörü'de`, `Gökbörü'nün`) otomatik tanınır.
 
 ---
 

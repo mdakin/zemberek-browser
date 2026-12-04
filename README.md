@@ -6,7 +6,7 @@ Turkish spellchecking, diacritic restoration (*deasciifier*), and contextual tex
 
 | Directory | Component | Highlights |
 | :--- | :--- | :--- |
-| **[`extension-mv3/`](extension-mv3/)** | **Zemberek Türkçe Asistan** (Chrome MV3, `v0.2.14`) | 100% offline writing assistant for Chrome, Edge, and Brave |
+| **[`extension-mv3/`](extension-mv3/)** | **Zemberek Türkçe Asistan** (Chrome MV3, `v0.2.15`) | 100% offline writing assistant for Chrome, Edge, and Brave |
 | **[`hunspell-tr/`](hunspell-tr/)** | **Modern Turkish Dictionary** (`tr-TR-5-0.bdic`, `v2.0.1`) | Drop-in Hunspell (`.aff`/`.dic`) and Chromium BDict (`3.36 MB`) |
 | **[`crates/`](crates/)** | **Rust + WebAssembly Engine** (`#![no_std]`) | Zero-dependency Turkish NLP engine (`379 KiB` gzipped `.wasm`) |
 
@@ -19,7 +19,7 @@ An offline Turkish writing assistant that runs entirely inside the browser with 
 - **Live Inline Proofreading:** Underlines spelling typos (red), `-de/-da` / `mi` / `ki` spacing errors (blue), and missing Turkish characters or colloquialisms (purple) in `<textarea>`, `<input>`, and rich-text editors while preserving `Ctrl+Z` undo.
 - **Side Panel Writing Studio:** Full-page scratchpad for longer drafts, Google Docs, PDFs, one-click normalization/deasciification, and root + suffix morphological analysis.
 - **Smart Language Coexistence:** Automatically steps aside on English and other non-Turkish text so the browser's built-in spellchecker works without double underlines.
-- **Personal Dictionary:** Syncs custom Turkish words and recognizes them with inflected suffixes and apostrophes.
+- **Personal Dictionary:** Saves custom Turkish words locally on-device and recognizes them with inflected suffixes and apostrophes.
 
 ### 2. Chromium & Hunspell Turkish Dictionary — [`hunspell-tr/`](hunspell-tr/)
 A modern Turkish spellcheck dictionary compiled from Zemberek's lexicon, 5–6 morpheme morphotactic FST, and corpus frequency analysis:

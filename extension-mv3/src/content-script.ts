@@ -60,7 +60,7 @@ import {
   type ExtensionSettings,
   type PortCheckResponse,
 } from "./shared/protocol";
-import { loadSettings, parseSettings } from "./shared/storage";
+import { SETTINGS_KEY, loadSettings, parseSettings } from "./shared/storage";
 import type { TokenDisambiguation } from "./wasm/zemberek-client";
 
 const CONTEXT_MENU_HOVER_LOCK_MS = 800;
@@ -958,9 +958,9 @@ document.addEventListener(
 
 if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "sync" && changes.zmbk_settings?.newValue) {
+    if (areaName === "local" && changes[SETTINGS_KEY]?.newValue) {
       clientSettings = parseSettings(
-        changes.zmbk_settings.newValue as Partial<ExtensionSettings>,
+        changes[SETTINGS_KEY].newValue as Partial<ExtensionSettings>,
         clientSettings
       );
       reconcileAllEditorsWithSettings();
