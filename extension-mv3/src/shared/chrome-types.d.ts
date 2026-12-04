@@ -128,6 +128,7 @@ declare namespace chrome {
       languages: Array<{ language: string; percentage: number }>;
     }
     function detectLanguage(text: string): Promise<LanguageDetectionResult>;
+    function getUILanguage(): string;
   }
 }
 

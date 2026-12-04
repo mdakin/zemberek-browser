@@ -1,7 +1,15 @@
 import {
+  applyDocumentTranslations,
+  formatLocaleNumber,
+  resolveUiLanguage,
+  t,
+} from "./shared/i18n";
+import {
   LIMITS,
   type ExtensionSettings,
   type FieldScope,
+  type ResolvedUiLanguage,
+  type UiLanguageOption,
 } from "./shared/protocol";
 import {
   SETTINGS_KEY,
@@ -12,6 +20,7 @@ import {
 import { broadcastRecheckToTabs, renderChipList } from "./shared/ui-helpers";
 import type { CircumflexOption } from "./wasm/zemberek-client";
 
+const uiLangSelect = document.getElementById("opt-ui-lang") as HTMLSelectElement;
 const fieldScopeSelect = document.getElementById("opt-field-scope") as HTMLSelectElement;
 const circumflexSelect = document.getElementById("opt-circumflex") as HTMLSelectElement;
 const ignoreNonTrCheckbox = document.getElementById("opt-ignore-non-tr") as HTMLInputElement;
@@ -24,15 +33,19 @@ const btnAddDomain = document.getElementById("btn-add-domain") as HTMLButtonElem
 const domainChips = document.getElementById("domain-chips") as HTMLDivElement;
 const statusEl = document.getElementById("opt-status") as HTMLDivElement;
 
+let currentLang: ResolvedUiLanguage = resolveUiLanguage("auto");
 let statusTimer: number | null = null;
 let lastAnnouncement = "";
+let currentUserWords: string[] = [];
 let currentDisabledDomains: string[] = [];
 
-function showSaved(customMessage = "Ayarlar kaydedildi"): void {
+applyDocumentTranslations(document, currentLang);
+
+function showSaved(customMessage?: string): void {
   if (statusTimer !== null) {
     window.clearTimeout(statusTimer);
   }
-  let msg = customMessage;
+  let msg = customMessage ?? t(currentLang, "optSaved");
   if (msg === lastAnnouncement) {
     msg += "\u00A0";
   }
@@ -44,8 +57,10 @@ function showSaved(customMessage = "Ayarlar kaydedildi"): void {
 }
 
 function renderDictionaryChips(words: readonly string[]): void {
+  currentUserWords = [...words];
   renderChipList(dictChips, words, {
-    formatAriaLabel: (word) => `${word} kelimesini kaldır`,
+    formatAriaLabel: (word) => t(currentLang, "optRemoveWordAria", { word }),
+    removeTitle: t(currentLang, "removeTitle"),
     onRemove: (word) => {
       void (async () => {
         const res = await chrome.runtime.sendMessage({
@@ -54,7 +69,7 @@ function renderDictionaryChips(words: readonly string[]): void {
         });
         if (res?.ok) {
           renderDictionaryChips(res.userWords ?? []);
-          showSaved(`"${word}" özel sözlükten kaldırıldı`);
+          showSaved(t(currentLang, "optWordRemoved", { word }));
           await broadcastRecheckToTabs();
         }
       })();
@@ -65,7 +80,8 @@ function renderDictionaryChips(words: readonly string[]): void {
 function renderDisabledDomainChips(domains: readonly string[]): void {
   currentDisabledDomains = [...domains];
   renderChipList(domainChips, domains, {
-    formatAriaLabel: (domain) => `${domain} alan adını kaldır`,
+    formatAriaLabel: (domain) => t(currentLang, "optRemoveDomainAria", { domain }),
+    removeTitle: t(currentLang, "removeTitle"),
     onRemove: (domain) => {
       void (async () => {
         const next = currentDisabledDomains.filter((d) => d !== domain);
@@ -75,7 +91,7 @@ function renderDisabledDomainChips(domains: readonly string[]): void {
         });
         if (res?.ok && res.settings) {
           renderDisabledDomainChips((res.settings as ExtensionSettings).disabledDomains);
-          showSaved(`"${domain}" yeniden etkinleştirildi`);
+          showSaved(t(currentLang, "optDomainReenabled", { domain }));
           await broadcastRecheckToTabs();
         }
       })();
@@ -84,20 +100,30 @@ function renderDisabledDomainChips(domains: readonly string[]): void {
 }
 
 function syncSettingsControls(s: ExtensionSettings): void {
+  const nextLang = resolveUiLanguage(s.uiLanguage);
+  const langChanged = nextLang !== currentLang;
+  currentLang = nextLang;
+  applyDocumentTranslations(document, currentLang);
+
+  uiLangSelect.value = s.uiLanguage;
   fieldScopeSelect.value = s.fieldScope;
   circumflexSelect.value = s.circumflexMode;
   ignoreNonTrCheckbox.checked = s.ignoreNonTurkish;
   suppressNativeCheckbox.checked = s.suppressNativeSpellcheck;
   renderDisabledDomainChips(s.disabledDomains ?? []);
+  if (langChanged) {
+    renderDictionaryChips(currentUserWords);
+  }
 }
 
 async function initOptions(): Promise<void> {
   const resp = await chrome.runtime.sendMessage({ type: "GET_STATE" });
   if (resp?.ok) {
+    currentUserWords = [...(resp.userWords ?? [])];
     if (resp.settings) {
       syncSettingsControls(resp.settings as ExtensionSettings);
     }
-    renderDictionaryChips(resp.userWords ?? []);
+    renderDictionaryChips(currentUserWords);
   }
 }
 
@@ -118,7 +144,9 @@ const submitNewWord = async (): Promise<void> => {
   if (!word) return;
   if (!isValidCustomDictionaryWord(word)) {
     showSaved(
-      `Geçersiz giriş: boşluksuz tek bir kelime girin (en fazla ${LIMITS.CUSTOM_WORD_MAX_CHARS} karakter)`
+      t(currentLang, "optInvalidWord", {
+        max: formatLocaleNumber(LIMITS.CUSTOM_WORD_MAX_CHARS, currentLang),
+      })
     );
     return;
   }
@@ -131,9 +159,9 @@ const submitNewWord = async (): Promise<void> => {
     const updatedWords: string[] = res.userWords ?? [];
     renderDictionaryChips(updatedWords);
     if (updatedWords.includes(word)) {
-      showSaved(`"${word}" özel sözlüğe eklendi`);
+      showSaved(t(currentLang, "optWordAdded", { word }));
     } else {
-      showSaved(`Özel sözlük sınırı dolu veya kelime eklenemedi`);
+      showSaved(t(currentLang, "optDictLimitReached"));
     }
     await broadcastRecheckToTabs();
   }
@@ -144,16 +172,20 @@ const submitNewDomain = async (): Promise<void> => {
   if (!raw) return;
   const domain = normalizeDomainEntry(raw);
   if (!domain) {
-    showSaved("Geçersiz alan adı: örn. github.com şeklinde girin");
+    showSaved(t(currentLang, "optInvalidDomain"));
     return;
   }
   domainInput.value = "";
   if (currentDisabledDomains.includes(domain)) {
-    showSaved(`"${domain}" zaten listede`);
+    showSaved(t(currentLang, "optDomainAlreadyListed", { domain }));
     return;
   }
   if (currentDisabledDomains.length >= LIMITS.DISABLED_DOMAINS_MAX) {
-    showSaved(`En fazla ${LIMITS.DISABLED_DOMAINS_MAX} site eklenebilir`);
+    showSaved(
+      t(currentLang, "optDomainLimitReached", {
+        max: formatLocaleNumber(LIMITS.DISABLED_DOMAINS_MAX, currentLang),
+      })
+    );
     return;
   }
   const res = await chrome.runtime.sendMessage({
@@ -162,7 +194,7 @@ const submitNewDomain = async (): Promise<void> => {
   });
   if (res?.ok && res.settings) {
     renderDisabledDomainChips((res.settings as ExtensionSettings).disabledDomains);
-    showSaved(`"${domain}" için denetim duraklatıldı`);
+    showSaved(t(currentLang, "optDomainPaused", { domain }));
     await broadcastRecheckToTabs();
   }
 };
@@ -182,6 +214,10 @@ bindImeSafeEnter(dictInput, submitNewWord);
 
 btnAddDomain.addEventListener("click", () => void submitNewDomain());
 bindImeSafeEnter(domainInput, submitNewDomain);
+
+uiLangSelect.addEventListener("change", () => {
+  void persistSettings({ uiLanguage: uiLangSelect.value as UiLanguageOption });
+});
 
 fieldScopeSelect.addEventListener("change", () => {
   void persistSettings({ fieldScope: fieldScopeSelect.value as FieldScope });
@@ -205,10 +241,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   void (async () => {
     const resp = await chrome.runtime.sendMessage({ type: "GET_STATE" });
     if (resp?.ok) {
+      currentUserWords = [...(resp.userWords ?? [])];
       if (resp.settings) {
         syncSettingsControls(resp.settings as ExtensionSettings);
       }
-      renderDictionaryChips(resp.userWords ?? []);
+      renderDictionaryChips(currentUserWords);
     }
   })();
 });

@@ -1,4 +1,5 @@
-import { LIMITS } from "./protocol";
+import { resolveUiLanguage, t } from "./i18n";
+import { LIMITS, type ResolvedUiLanguage } from "./protocol";
 
 const SCRATCH_DRAFT_KEY = "zmbk_scratch_draft";
 
@@ -7,7 +8,9 @@ export interface CopyFeedbackController {
   copyWithFeedback(button: HTMLButtonElement, text: string): Promise<void>;
 }
 
-export function createCopyFeedbackController(): CopyFeedbackController {
+export function createCopyFeedbackController(
+  getLang: () => ResolvedUiLanguage = () => resolveUiLanguage("auto")
+): CopyFeedbackController {
   const copyTimers = new WeakMap<HTMLButtonElement, number>();
   let lastCopyMessage = "";
 
@@ -20,7 +23,7 @@ export function createCopyFeedbackController(): CopyFeedbackController {
     button.removeAttribute("data-copied");
     button.removeAttribute("data-failed");
 
-    let message = customMsg ?? (ok ? "Kopyalandı" : "Kopyalanamadı");
+    let message = customMsg ?? t(getLang(), ok ? "copied" : "copyFailed");
     if (message === lastCopyMessage) {
       message += "\u00A0";
     }
@@ -131,9 +134,11 @@ export function renderChipList(
   items: readonly string[],
   options: {
     formatAriaLabel: (item: string) => string;
+    removeTitle?: string;
     onRemove: (item: string) => void;
   }
 ): void {
+  const titleText = options.removeTitle ?? t(resolveUiLanguage("auto"), "removeTitle");
   const nodes = items.map((item) => {
     const chip = document.createElement("span");
     chip.className = "chip";
@@ -142,7 +147,7 @@ export function renderChipList(
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.ariaLabel = options.formatAriaLabel(item);
-    delBtn.title = "Kaldır";
+    delBtn.title = titleText;
     delBtn.textContent = "×";
     delBtn.addEventListener("click", () => options.onRemove(item));
     chip.replaceChildren(text, delBtn);
@@ -163,6 +168,7 @@ const TR_CHAR_PAIRS: ReadonlyArray<readonly [lower: string, upper: string]> = [
 export interface TurkishCharBarController {
   setVisible(visible: boolean): void;
   isVisible(): boolean;
+  setLanguage(lang: ResolvedUiLanguage): void;
 }
 
 export function insertTextIntoTextarea(textarea: HTMLTextAreaElement, text: string): void {
@@ -196,6 +202,7 @@ export function initTurkishCharBar(options: {
   barEl: HTMLElement;
   toggleBtn: HTMLButtonElement;
   textarea: HTMLTextAreaElement;
+  initialLang?: ResolvedUiLanguage;
   onVisibilityChange?: (visible: boolean) => void;
 }): TurkishCharBarController {
   const { barEl, toggleBtn, textarea, onVisibilityChange } = options;
@@ -221,13 +228,17 @@ export function initTurkishCharBar(options: {
   const shiftBtn = document.createElement("button");
   shiftBtn.type = "button";
   shiftBtn.className = "tr-char-shift";
-  shiftBtn.setAttribute("aria-label", "Büyük harf modu");
   shiftBtn.setAttribute("aria-pressed", "false");
-  shiftBtn.title = "Büyük / küçük harf (Ç Ğ İ Ö Ş Ü)";
   shiftBtn.textContent = "⇧";
   shiftBtn.addEventListener("mousedown", (ev) => {
     ev.preventDefault();
   });
+
+  const setLanguage = (lang: ResolvedUiLanguage): void => {
+    shiftBtn.setAttribute("aria-label", t(lang, "charBarShiftAria"));
+    shiftBtn.title = t(lang, "charBarShiftTitle");
+  };
+  setLanguage(options.initialLang ?? resolveUiLanguage("auto"));
 
   const syncShiftLabels = (): void => {
     shiftBtn.setAttribute("aria-pressed", String(shifted));
@@ -261,5 +272,6 @@ export function initTurkishCharBar(options: {
   return {
     setVisible,
     isVisible: () => !barEl.hidden,
+    setLanguage,
   };
 }

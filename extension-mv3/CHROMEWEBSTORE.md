@@ -37,7 +37,31 @@ Productivity
 Checks and corrects Turkish spelling, clitic spacing, and missing Turkish diacritics directly inside web text editors and a side-panel scratchpad.
 
 **Primary Language** [REQUIRED]
-Turkish
+Turkish (with localized English `_locales/en/` store listing and `Auto / Türkçe / English` UI selector)
+
+### English Store Listing (`_locales/en/`)
+
+**Extension Name (EN)**
+Zemberek Turkish Writing Assistant
+
+**Short Description (EN)**
+Offline Turkish spellchecker, clitic spacing fixer, deasciifier, and morphological writing assistant.
+
+**Detailed Description (EN)**
+Zemberek Turkish Writing Assistant checks and corrects Turkish spelling errors, clitic spacing (-de/-da, mi, ki), and missing Turkish diacritics directly inside web text fields — running 100% offline on your computer.
+
+Key Features:
+Context-aware Turkish spellchecking with one-click replacement suggestions
+Blue wavy underlines for separate or joined clitics and particles (-de/-da, question particle mi, conjunction ki)
+Context-sensitive Turkish character restoration (Deasciifier) for ASCII-typed Turkish text (ç, ğ, ı, İ, ö, ş, ü) and toggleable quick-insert character bar
+Automatic foreign-language protection: stays silent on English and other non-Turkish text so the browser's built-in spellchecker works without overlapping underlines
+Proper-noun apostrophe and Turkish casing checks (İ/i, I/ı)
+Side Panel Writing Studio and morphological root + suffix analyzer for longer drafts, Google Docs, and PDFs (plus right-click "Inspect in Side Panel")
+Bilingual Turkish & English interface (Auto / Türkçe / English in Settings)
+Personal custom dictionary stored strictly on-device (custom words are recognized with all Turkish inflections)
+
+Privacy Guarantee:
+Nothing you type or select ever leaves your browser. All linguistic analysis runs 100% offline via WebAssembly, and preferences/custom words are stored strictly on-device via chrome.storage.local.
 
 ## Graphics & Assets
 
@@ -75,6 +99,7 @@ Turkish
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.16 | 2026-12-04 | Added full Turkish + English (`tr` / `en`) localization: Chrome `_locales/` (`__MSG_extName__`, `__MSG_extDescription__`) for dual-language CWS Store Listings and live in-app `Auto (Browser Language) / Türkçe / English` selector in Settings covering Popup, Side Panel, Options, suggestion popover card, and right-click context menus. | Draft |
 | 0.2.15 | 2026-12-04 | Migrated all settings and personal dictionary storage from `chrome.storage.sync` to strictly on-device `chrome.storage.local` (`0` bytes off-device transmission, zero sync quota throttling) and aligned `PRIVACY.md` and CWS disclosures. | Draft |
 | 0.2.14 | 2026-12-04 | Added toggleable Turkish special-character quick-insert bar (`ç ğ ı ö ş ü` / `Ç Ğ İ Ö Ş Ü`, no circumflexes, `Ctrl+Z` undo preserved, synced across Popup and Side Panel via `çğ` button) and simplified the `440×280` Small Promo Tile. | Draft |
 | 0.2.13 | 2026-12-04 | Streamlined extension bundle exclusively around the full `Studio` model (removing redundant `zemberek_lite.zmbk` and the `Motor Modu` dropdown, cutting ZIP size by ~2 MB) and added right-click `"Yan Panelde İncele"` to open the Side Panel, load the selected text, and automatically run proofreading + morphological analysis. | Draft |

@@ -10,7 +10,25 @@ export function verifyStaticMv3Compliance() {
     Number(manifest.minimum_chrome_version) >= 116,
     "minimum_chrome_version must be >= 116"
   );
-  assert.ok(manifest.description.length <= 132, "Manifest description must be <= 132 chars");
+  assert.equal(manifest.default_locale, "tr", "default_locale must be 'tr'");
+  assert.equal(manifest.name, "__MSG_extName__", "manifest.name must use __MSG_extName__");
+  assert.equal(
+    manifest.description,
+    "__MSG_extDescription__",
+    "manifest.description must use __MSG_extDescription__"
+  );
+
+  for (const locale of ["tr", "en"]) {
+    const localePath = path.join(distDir, "_locales", locale, "messages.json");
+    assert.ok(fs.existsSync(localePath), `Missing _locales/${locale}/messages.json in dist/`);
+    const msgs = JSON.parse(fs.readFileSync(localePath, "utf8"));
+    assert.ok(msgs.extName?.message?.length > 0, `${locale} extName must be non-empty`);
+    assert.ok(msgs.extShortName?.message?.length > 0, `${locale} extShortName must be non-empty`);
+    assert.ok(
+      msgs.extDescription?.message?.length > 0 && msgs.extDescription.message.length <= 132,
+      `${locale} extDescription must be 1..132 chars`
+    );
+  }
 
   for (const size of [16, 32, 48, 128]) {
     const iconRel = manifest.icons[String(size)];
@@ -36,8 +54,10 @@ export function verifyStaticMv3Compliance() {
   );
   const swJs = fs.readFileSync(path.join(distDir, "service-worker.js"), "utf8");
   assert.ok(
-    swJs.includes("zmbk-inspect-sidepanel") && /Yan Panelde (?:İ|\\u0130)ncele/.test(swJs),
-    "service-worker.js must register the 'Yan Panelde İncele' context menu item"
+    swJs.includes("zmbk-inspect-sidepanel") &&
+      /Yan Panelde (?:İ|\\u0130)ncele/.test(swJs) &&
+      swJs.includes("Inspect in Side Panel"),
+    "service-worker.js must register bilingual TR/EN 'Yan Panelde İncele' / 'Inspect in Side Panel' context menu items"
   );
 
   for (const htmlName of ["offscreen.html", "popup.html", "sidepanel.html", "options.html"]) {
@@ -157,6 +177,7 @@ export async function verifyChunkedStorageLogic() {
     fieldScope: "all-inputs",
     disabledDomains: manyDomains,
     showCharBar: true,
+    uiLanguage: "en",
   });
   assert.equal(
     savedSettings.disabledDomains.length,
@@ -165,13 +186,16 @@ export async function verifyChunkedStorageLogic() {
   );
   assert.equal(savedSettings.fieldScope, "all-inputs");
   assert.equal(savedSettings.showCharBar, true);
+  assert.equal(savedSettings.uiLanguage, "en");
 
   const sanitizedOnChange = storageMod.parseSettings({
     fieldScope: "invalid-scope",
     disabledDomains: ["HTTPS://Example.COM/foo", "bad host name"],
+    uiLanguage: "fr",
   });
   assert.equal(sanitizedOnChange.fieldScope, "prose");
   assert.deepEqual(sanitizedOnChange.disabledDomains, ["example.com"]);
+  assert.equal(sanitizedOnChange.uiLanguage, "auto");
 
   delete globalThis.chrome;
 }

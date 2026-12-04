@@ -48,7 +48,8 @@ await esbuild.build({
   minify: false,
 });
 
-// 4. Copy static manifest, HTML pages, and stylesheets
+// 4. Copy static manifest, _locales, HTML pages, and stylesheets
+fs.cpSync(path.join(extRoot, "_locales"), path.join(distDir, "_locales"), { recursive: true });
 for (const staticFile of [
   "manifest.json",
   "offscreen.html",

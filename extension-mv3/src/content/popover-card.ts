@@ -1,4 +1,5 @@
-import { LIMITS } from "../shared/protocol";
+import { t } from "../shared/i18n";
+import { LIMITS, type ResolvedUiLanguage } from "../shared/protocol";
 import type { IssueCategory, TokenDisambiguation } from "../wasm/zemberek-client";
 import shadowCardCss from "./shadow-card.css";
 import {
@@ -15,6 +16,7 @@ import {
 } from "./types";
 
 export interface PopoverBridge {
+  getUiLanguage(): ResolvedUiLanguage;
   requestAnalyze(text: string): Promise<TokenDisambiguation[] | null>;
   requestNormalize(text: string): Promise<string | null>;
   onRecheckEditor(ed: TrackedEditor): void;
@@ -171,10 +173,10 @@ export function scheduleHoverCardOpen(
   }, HOVER_DWELL_MS);
 }
 
-function categoryLabel(cat: IssueCategory): string {
-  if (cat === "clitic") return "Ek / Ayrı-Bitişik Yazım";
-  if (cat === "deasc") return "Türkçe Karakter / Günlük Dil";
-  return "Yazım Denetimi";
+function categoryLabel(cat: IssueCategory, lang: ResolvedUiLanguage): string {
+  if (cat === "clitic") return t(lang, "cardCatClitic");
+  if (cat === "deasc") return t(lang, "cardCatDeasc");
+  return t(lang, "cardCatSpelling");
 }
 
 function applyIssueReplacement(
@@ -226,17 +228,19 @@ export function openSuggestionCard(
   if (!popoverCard) return;
 
   activeCardContext = { editor: ed, resolved, anchorRect };
+  const lang = bridge.getUiLanguage();
+  popoverCard.lang = lang;
 
   const header = document.createElement("div");
   header.className = "zmbk-header";
 
   const catBadge = document.createElement("span");
   catBadge.className = `zmbk-cat-badge zmbk-cat-${resolved.issue.category}`;
-  catBadge.textContent = categoryLabel(resolved.issue.category);
+  catBadge.textContent = categoryLabel(resolved.issue.category, lang);
 
   const morphBadge = document.createElement("span");
   morphBadge.className = "zmbk-morph-badge";
-  morphBadge.textContent = "Çözümleniyor…";
+  morphBadge.textContent = t(lang, "cardAnalyzing");
   header.replaceChildren(catBadge, morphBadge);
 
   const sugContainer = document.createElement("div");
@@ -273,7 +277,7 @@ export function openSuggestionCard(
   ignoreBtn.type = "button";
   ignoreBtn.className = "zmbk-secondary-btn";
   ignoreBtn.dataset.zmbkAction = "ignore";
-  ignoreBtn.textContent = "Yoksay";
+  ignoreBtn.textContent = t(lang, "cardIgnore");
   ignoreBtn.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -288,7 +292,7 @@ export function openSuggestionCard(
   addDictBtn.type = "button";
   addDictBtn.className = "zmbk-secondary-btn";
   addDictBtn.dataset.zmbkAction = "add-dict";
-  addDictBtn.textContent = "Sözlüğe Ekle";
+  addDictBtn.textContent = t(lang, "cardAddDict");
   addDictBtn.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -310,7 +314,7 @@ export function openSuggestionCard(
     fixAllBtn.type = "button";
     fixAllBtn.className = "zmbk-secondary-btn";
     fixAllBtn.dataset.zmbkAction = "fix-all";
-    fixAllBtn.textContent = "Tümünü Düzelt";
+    fixAllBtn.textContent = t(lang, "cardFixAll");
     fixAllBtn.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();

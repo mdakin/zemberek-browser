@@ -50,6 +50,7 @@ import {
   TYPING_HOVER_LOCK_MS,
   type TrackedEditor,
 } from "./content/types";
+import { resolveUiLanguage } from "./shared/i18n";
 import { classifyTextOrthography, hasTurkishDiacritics } from "./shared/language-gate";
 import {
   CHECK_PORT_NAME,
@@ -237,6 +238,10 @@ function handlePortMessage(msg: ContentPortResponse): void {
 }
 
 const popoverBridge: PopoverBridge = {
+  getUiLanguage() {
+    return resolveUiLanguage(clientSettings.uiLanguage);
+  },
+
   async requestAnalyze(text: string): Promise<TokenDisambiguation[] | null> {
     const activePort = await getOrConnectPort();
     if (!activePort) return null;

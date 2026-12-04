@@ -1,9 +1,11 @@
+import { resolveUiLanguage, t } from "./shared/i18n";
 import {
   DEFAULT_SETTINGS,
   LIMITS,
   SIDEPANEL_PENDING_INSPECT_KEY,
   type ExtensionSettings,
   type PendingSidePanelInspect,
+  type ResolvedUiLanguage,
 } from "./shared/protocol";
 import {
   SETTINGS_KEY,
@@ -75,43 +77,50 @@ async function ensureOffscreenReady(): Promise<void> {
   }
 }
 
-async function setupContextMenus(): Promise<void> {
-  await chrome.contextMenus.removeAll();
-  const ignoreLastErr = () => {
-    void chrome.runtime.lastError;
+let contextMenuQueue: Promise<void> = Promise.resolve();
+
+function setupContextMenus(lang?: ResolvedUiLanguage): Promise<void> {
+  const run = async (): Promise<void> => {
+    const resolved = lang ?? resolveUiLanguage((await loadSettings()).uiLanguage);
+    await chrome.contextMenus.removeAll();
+    const ignoreLastErr = () => {
+      void chrome.runtime.lastError;
+    };
+    chrome.contextMenus.create(
+      {
+        id: MENU_NORMALIZE,
+        title: t(resolved, "ctxNormalize"),
+        contexts: ["selection"],
+      },
+      ignoreLastErr
+    );
+    chrome.contextMenus.create(
+      {
+        id: MENU_DEASCIIFY,
+        title: t(resolved, "ctxDeasciify"),
+        contexts: ["selection"],
+      },
+      ignoreLastErr
+    );
+    chrome.contextMenus.create(
+      {
+        id: MENU_INSPECT_SIDEPANEL,
+        title: t(resolved, "ctxInspectSidePanel"),
+        contexts: ["selection"],
+      },
+      ignoreLastErr
+    );
+    chrome.contextMenus.create(
+      {
+        id: MENU_OPEN_SIDEPANEL,
+        title: t(resolved, "ctxOpenSidePanel"),
+        contexts: ["page", "editable"],
+      },
+      ignoreLastErr
+    );
   };
-  chrome.contextMenus.create(
-    {
-      id: MENU_NORMALIZE,
-      title: "Düzelt",
-      contexts: ["selection"],
-    },
-    ignoreLastErr
-  );
-  chrome.contextMenus.create(
-    {
-      id: MENU_DEASCIIFY,
-      title: "Türkçe Karakterleri Tamamla (Deasciify)",
-      contexts: ["selection"],
-    },
-    ignoreLastErr
-  );
-  chrome.contextMenus.create(
-    {
-      id: MENU_INSPECT_SIDEPANEL,
-      title: "Yan Panelde İncele",
-      contexts: ["selection"],
-    },
-    ignoreLastErr
-  );
-  chrome.contextMenus.create(
-    {
-      id: MENU_OPEN_SIDEPANEL,
-      title: "Zemberek Yan Panelini Aç",
-      contexts: ["page", "editable"],
-    },
-    ignoreLastErr
-  );
+  contextMenuQueue = contextMenuQueue.then(run, run);
+  return contextMenuQueue;
 }
 
 // ============================================================================
@@ -120,17 +129,19 @@ async function setupContextMenus(): Promise<void> {
 
 chrome.runtime.onInstalled.addListener((details) => {
   (async () => {
+    let settings = await loadSettings();
     if (details.reason === "install") {
-      const existing = await loadSettings();
-      await saveSettings({ ...DEFAULT_SETTINGS, ...existing });
+      settings = await saveSettings({ ...DEFAULT_SETTINGS, ...settings });
     }
-    await setupContextMenus();
+    await setupContextMenus(resolveUiLanguage(settings.uiLanguage));
     await ensureOffscreenReady();
   })().catch((err) => console.error("[Zemberek SW] onInstalled error:", err));
 });
 
 chrome.runtime.onStartup.addListener(() => {
   (async () => {
+    const settings = await loadSettings();
+    await setupContextMenus(resolveUiLanguage(settings.uiLanguage));
     await ensureOffscreenReady();
   })().catch((err) => console.error("[Zemberek SW] onStartup error:", err));
 });
@@ -141,6 +152,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   if (!(SETTINGS_KEY in changes) && !(USER_DICT_KEY in changes)) return;
   (async () => {
+    if (SETTINGS_KEY in changes) {
+      const prevLang = changes[SETTINGS_KEY].oldValue?.uiLanguage;
+      const nextLang = changes[SETTINGS_KEY].newValue?.uiLanguage;
+      if (prevLang !== nextLang) {
+        await setupContextMenus(resolveUiLanguage(nextLang));
+      }
+    }
     if (await hasOffscreenDocument()) {
       await pushStateToOffscreen();
     }

@@ -5,6 +5,8 @@ import type {
 } from "../wasm/zemberek-client";
 
 export type FieldScope = "prose" | "all-inputs" | "manual";
+export type UiLanguageOption = "auto" | "tr" | "en";
+export type ResolvedUiLanguage = "tr" | "en";
 
 export interface ExtensionSettings {
   enabled: boolean;
@@ -14,6 +16,7 @@ export interface ExtensionSettings {
   fieldScope: FieldScope;
   disabledDomains: string[];
   showCharBar: boolean;
+  uiLanguage: UiLanguageOption;
 }
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -24,6 +27,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   fieldScope: "prose",
   disabledDomains: [],
   showCharBar: false,
+  uiLanguage: "auto",
 };
 
 export const CHECK_PORT_NAME = "zmbk-check";

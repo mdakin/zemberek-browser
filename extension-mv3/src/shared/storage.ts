@@ -3,6 +3,7 @@ import {
   LIMITS,
   type ExtensionSettings,
   type FieldScope,
+  type UiLanguageOption,
 } from "./protocol";
 
 export const SETTINGS_KEY = "zmbk_settings";
@@ -66,6 +67,13 @@ function sanitizeFieldScope(val: unknown): FieldScope {
   return DEFAULT_SETTINGS.fieldScope;
 }
 
+function sanitizeUiLanguage(val: unknown): UiLanguageOption {
+  if (val === "auto" || val === "tr" || val === "en") {
+    return val;
+  }
+  return DEFAULT_SETTINGS.uiLanguage;
+}
+
 function sanitizeDisabledDomains(val: unknown): string[] {
   if (!Array.isArray(val)) return [];
   const out: string[] = [];
@@ -106,6 +114,10 @@ export function parseSettings(
         ? sanitizeDisabledDomains(stored.disabledDomains)
         : [...fallback.disabledDomains],
     showCharBar: Boolean(stored?.showCharBar ?? fallback.showCharBar),
+    uiLanguage:
+      stored?.uiLanguage !== undefined
+        ? sanitizeUiLanguage(stored.uiLanguage)
+        : fallback.uiLanguage,
   };
 }
 
