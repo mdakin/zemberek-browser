@@ -4,9 +4,12 @@ import {
   broadcastRecheckToTabs,
   createCopyFeedbackController,
   createDraftStorageController,
+  initTurkishCharBar,
 } from "./shared/ui-helpers";
 
 const scratchInput = document.getElementById("scratch-input") as HTMLTextAreaElement;
+const popupCharBar = document.getElementById("popup-char-bar") as HTMLDivElement;
+const btnToggleChars = document.getElementById("btn-toggle-chars") as HTMLButtonElement;
 const btnNormalize = document.getElementById("btn-normalize") as HTMLButtonElement;
 const btnDeasciify = document.getElementById("btn-deasciify") as HTMLButtonElement;
 const btnCopy = document.getElementById("btn-copy") as HTMLButtonElement;
@@ -20,6 +23,17 @@ const btnOpenSettings = document.getElementById("btn-open-settings") as HTMLButt
 
 const copyFeedback = createCopyFeedbackController();
 const draftStorage = createDraftStorageController(LIMITS.POPUP_MAX_CHARS);
+const charBar = initTurkishCharBar({
+  barEl: popupCharBar,
+  toggleBtn: btnToggleChars,
+  textarea: scratchInput,
+  onVisibilityChange: (visible) => {
+    void chrome.runtime.sendMessage({
+      type: "UPDATE_SETTINGS",
+      settings: { showCharBar: visible },
+    });
+  },
+});
 
 let isBusy = false;
 let activeSiteHostname: string | null = null;
@@ -61,6 +75,7 @@ async function refreshPopupState(): Promise<void> {
   if (stateResp?.ok) {
     const s = stateResp.settings as ExtensionSettings;
     toggleEnabled.checked = s.enabled;
+    charBar.setVisible(Boolean(s.showCharBar));
     cachedDisabledDomains = [...(s.disabledDomains ?? [])];
     if (host) {
       siteDomainBadge.textContent = host;

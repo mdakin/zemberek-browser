@@ -113,6 +113,7 @@ export function parseSettings(
       stored?.disabledDomains !== undefined
         ? sanitizeDisabledDomains(stored.disabledDomains)
         : [...fallback.disabledDomains],
+    showCharBar: Boolean(stored?.showCharBar ?? fallback.showCharBar),
   };
 }
 

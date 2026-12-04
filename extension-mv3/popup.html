@@ -52,6 +52,11 @@
         line-height: 1.45;
       }
 
+      #popup-char-bar {
+        margin-top: -2px;
+        margin-bottom: 10px;
+      }
+
       .btn-row {
         display: flex;
         align-items: center;
@@ -128,9 +133,12 @@
       placeholder="Metni buraya yazın veya yapıştırın…"
     ></textarea>
 
+    <div id="popup-char-bar" class="tr-char-bar" role="toolbar" aria-label="Türkçe harfler" hidden></div>
+
     <div class="btn-row">
       <button id="btn-normalize" type="button">Düzelt</button>
       <button id="btn-deasciify" type="button">Deasciify</button>
+      <button id="btn-toggle-chars" type="button" class="char-toggle-btn" aria-label="Türkçe harf çubuğunu göster veya gizle" aria-pressed="false" title="Türkçe Harfler (ç ğ ı ö ş ü)">çğ</button>
       <span class="copy-wrap">
         <button id="btn-copy" type="button" class="icon-btn copy-btn" aria-label="Metni panoya kopyala" title="Kopyala">
           <svg class="icon-svg icon-copy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">

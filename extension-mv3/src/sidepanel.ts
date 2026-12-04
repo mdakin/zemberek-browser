@@ -1,16 +1,21 @@
 import {
   LIMITS,
   SIDEPANEL_PENDING_INSPECT_KEY,
+  type ExtensionSettings,
   type PendingSidePanelInspect,
 } from "./shared/protocol";
+import { parseSettings } from "./shared/storage";
 import {
   createCopyFeedbackController,
   createDraftStorageController,
+  initTurkishCharBar,
 } from "./shared/ui-helpers";
 import type { TokenDisambiguation, WasmSpanIssue } from "./wasm/zemberek-client";
 
 const statusEl = document.getElementById("sp-status") as HTMLSpanElement;
 const editorEl = document.getElementById("sp-editor") as HTMLTextAreaElement;
+const spCharBar = document.getElementById("sp-char-bar") as HTMLDivElement;
+const btnToggleChars = document.getElementById("sp-btn-toggle-chars") as HTMLButtonElement;
 const btnCheck = document.getElementById("sp-btn-check") as HTMLButtonElement;
 const btnNormalize = document.getElementById("sp-btn-normalize") as HTMLButtonElement;
 const btnDeasc = document.getElementById("sp-btn-deasc") as HTMLButtonElement;
@@ -23,6 +28,17 @@ const morphContainer = document.getElementById("sp-morph") as HTMLDivElement;
 
 const copyFeedback = createCopyFeedbackController();
 const draftStorage = createDraftStorageController(LIMITS.DRAFT_STORAGE_MAX_CHARS);
+const charBar = initTurkishCharBar({
+  barEl: spCharBar,
+  toggleBtn: btnToggleChars,
+  textarea: editorEl,
+  onVisibilityChange: (visible) => {
+    void chrome.runtime.sendMessage({
+      type: "UPDATE_SETTINGS",
+      settings: { showCharBar: visible },
+    });
+  },
+});
 
 let isBusy = false;
 let lastHandledInspectId = 0;
@@ -109,9 +125,15 @@ async function applyInspectPayload(payload: PendingSidePanelInspect | undefined)
 }
 
 async function initSidePanel(): Promise<void> {
-  const pendingRaw = await chrome.storage.local
-    .get(SIDEPANEL_PENDING_INSPECT_KEY)
-    .catch(() => ({} as Record<string, unknown>));
+  const [stateResp, pendingRaw] = await Promise.all([
+    chrome.runtime.sendMessage({ type: "GET_STATE" }).catch(() => null),
+    chrome.storage.local
+      .get(SIDEPANEL_PENDING_INSPECT_KEY)
+      .catch(() => ({} as Record<string, unknown>)),
+  ]);
+  if (stateResp?.ok && stateResp.settings) {
+    charBar.setVisible(Boolean((stateResp.settings as ExtensionSettings).showCharBar));
+  }
   const pending = pendingRaw[SIDEPANEL_PENDING_INSPECT_KEY] as
     | PendingSidePanelInspect
     | undefined;
@@ -410,6 +432,11 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "sync" && changes.zmbk_settings?.newValue) {
+    const parsed = parseSettings(changes.zmbk_settings.newValue as Partial<ExtensionSettings>);
+    charBar.setVisible(parsed.showCharBar);
+    return;
+  }
   if (areaName === "local" && changes[SIDEPANEL_PENDING_INSPECT_KEY]?.newValue) {
     void applyInspectPayload(
       changes[SIDEPANEL_PENDING_INSPECT_KEY].newValue as PendingSidePanelInspect
