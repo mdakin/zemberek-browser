@@ -1942,11 +1942,19 @@ fn build_turkish_rep_table() -> Vec<(&'static str, &'static str)> {
 fn main() {
     let t_start = Instant::now();
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let default_pack = manifest_dir.join("../../testdata/zemberek_lite.zmbk");
+    let default_pack = {
+        let local = manifest_dir.join("../../testdata/zemberek_lite.zmbk");
+        if local.exists() {
+            local
+        } else {
+            manifest_dir.join("../../../zemberek-rs/testdata/zemberek_lite.zmbk")
+        }
+    };
     let pack_path = std::env::var("ZEMBEREK_PACK_PATH")
         .map(std::path::PathBuf::from)
         .unwrap_or(default_pack);
-    let pack_bytes = fs::read(&pack_path).expect("failed to read zemberek_lite.zmbk");
+    let pack_bytes = fs::read(&pack_path)
+        .expect("failed to read zemberek_lite.zmbk — run ./tools/fetch_packs.sh first");
     let pack = ZmbkPack::parse(&pack_bytes, true).expect("invalid zmbk pack");
     let morph = TurkishMorphology::from_pack(&pack, MorphologyConfig::default())
         .expect("failed to load TurkishMorphology");

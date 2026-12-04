@@ -252,8 +252,8 @@ In the **Privacy Practices** (or submission confirmation) **Additional Notes / T
 100% OFFLINE OPEN-SOURCE EXTENSION — NOTES FOR REVIEWER
 
 1. Source Code & Binary Assets:
-   - Full public source repository: https://github.com/mdakin/zemberek-browser
-   - `zemberek_wasm.wasm` (1,007 KiB raw / 379 KiB gzipped) is compiled deterministically from the zero-dependency Rust workspace (`crates/zemberek-*`) using `cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm`. `'wasm-unsafe-eval'` in `content_security_policy` is used solely to instantiate this bundled local WebAssembly module (required by Chrome MV3 for local Wasm).
+   - Full public source repositories: https://github.com/mdakin/zemberek-browser (extension) and https://github.com/mdakin/zemberek-rs (Rust/Wasm engine)
+   - `zemberek_wasm.wasm` (1,007 KiB raw / 379 KiB gzipped) is compiled deterministically from the zero-dependency `mdakin/zemberek-rs` workspace (`crates/zemberek-*`) using `cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm`. `'wasm-unsafe-eval'` in `content_security_policy` is used solely to instantiate this bundled local WebAssembly module (required by Chrome MV3 for local Wasm).
    - `zemberek_studio.zmbk` (22.8 MiB) is a static, read-only binary Turkish morphological lexicon and trigram language-model lookup table (NOT executable code).
    - `connect-src 'self'; object-src 'none'` strictly blocks all outbound network requests and plugin embeds; zero user data leaves the browser.
 

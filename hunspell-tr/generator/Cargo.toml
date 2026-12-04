@@ -1,6 +1,6 @@
 [package]
 name = "zemberek-hunspell-gen"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 default-run = "zemberek-hunspell-gen"
@@ -8,10 +8,10 @@ default-run = "zemberek-hunspell-gen"
 [dependencies]
 rayon = "1.10"
 rustc-hash = "2.1"
-zemberek-core = { path = "../../crates/zemberek-core" }
-zemberek-pack = { path = "../../crates/zemberek-pack" }
-zemberek-tok = { path = "../../crates/zemberek-tok" }
-zemberek-morph = { path = "../../crates/zemberek-morph" }
+zemberek-core = { git = "https://github.com/mdakin/zemberek-rs.git", tag = "v0.2.0" }
+zemberek-pack = { git = "https://github.com/mdakin/zemberek-rs.git", tag = "v0.2.0" }
+zemberek-tok = { git = "https://github.com/mdakin/zemberek-rs.git", tag = "v0.2.0" }
+zemberek-morph = { git = "https://github.com/mdakin/zemberek-rs.git", tag = "v0.2.0" }
 
 [profile.release]
 opt-level = 3

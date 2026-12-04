@@ -13,17 +13,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-          components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hunspell-tr/generator
 
-      - name: Clippy & build Rust workspace + Wasm
-        run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo build --profile wasm-release --target wasm32-unknown-unknown -p zemberek-wasm
-          (cd hunspell-tr/generator && cargo check --all-targets)
+      - name: Check Hunspell paradigm generator against zemberek-rs
+        working-directory: hunspell-tr/generator
+        run: cargo check --all-targets
 
       - uses: actions/setup-node@v4
         with:
@@ -31,8 +28,12 @@ jobs:
           cache: "npm"
           cache-dependency-path: extension-mv3/package-lock.json
 
-      - name: Typecheck Chrome MV3 extension
+      - name: Fetch prebuilt zemberek-rs Wasm + Studio pack
+        run: ./tools/fetch_packs.sh
+
+      - name: Typecheck & bundle Chrome MV3 extension
         working-directory: extension-mv3
         run: |
           npm ci
           npm run typecheck
+          npm run build

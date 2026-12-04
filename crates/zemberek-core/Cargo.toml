@@ -1,8 +1,0 @@
-[package]
-name = "zemberek-core"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "Foundational Turkish alphabet, phonology, syllables, numerals, and pronunciation primitives for Zemberek."
-
-[dependencies]

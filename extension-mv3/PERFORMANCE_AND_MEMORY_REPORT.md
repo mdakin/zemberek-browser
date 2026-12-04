@@ -1,7 +1,7 @@
 # Zemberek Türkçe Asistan (Rust + WebAssembly MV3 `v0.2.10`) — End-to-End Performance & Memory Optimization Report
 
 **Date:** 2026-11-28  
-**Repository:** `https://github.com/mdakin/zemberek-browser` (PR #6 → `main`)  
+**Repository:** `https://github.com/mdakin/zemberek-browser` (PR #6 → `main`; Rust/Wasm engine extracted to `https://github.com/mdakin/zemberek-rs`)  
 **Target Artifact:** `zemberek-chrome-extension-v0.2.10.zip` (`zemberek_wasm.wasm` + Studio/Core Lite `.zmbk` packs)
 
 ---
