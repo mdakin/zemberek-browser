@@ -61,7 +61,7 @@ for (const staticFile of [
   fs.copyFileSync(path.join(extRoot, staticFile), path.join(distDir, staticFile));
 }
 
-// 5. Copy compiled Wasm binary + Core Lite & Studio .zmbk zero-copy packs
+// 5. Copy compiled Wasm binary + Studio .zmbk zero-copy pack
 const wasmCandidates = [
   path.join(rsRoot, "target/wasm32-unknown-unknown/wasm-release/zemberek_wasm.wasm"),
   path.join(rsRoot, "target/wasm32-unknown-unknown/release/zemberek_wasm.wasm"),
@@ -72,13 +72,10 @@ if (!wasmSrc) {
 }
 fs.copyFileSync(wasmSrc, path.join(distDir, "zemberek_wasm.wasm"));
 
-const litePackSrc = path.join(rsRoot, "testdata/zemberek_lite.zmbk");
 const studioPackSrc = path.join(rsRoot, "testdata/zemberek_step2.zmbk");
-if (fs.existsSync(litePackSrc)) {
-  fs.copyFileSync(litePackSrc, path.join(distDir, "zemberek_lite.zmbk"));
+if (!fs.existsSync(studioPackSrc)) {
+  throw new Error("Missing testdata/zemberek_step2.zmbk — run ./tools/fetch_packs.sh first");
 }
-if (fs.existsSync(studioPackSrc)) {
-  fs.copyFileSync(studioPackSrc, path.join(distDir, "zemberek_studio.zmbk"));
-}
+fs.copyFileSync(studioPackSrc, path.join(distDir, "zemberek_studio.zmbk"));
 
 console.log(`Built MV3 extension into ${distDir}`);

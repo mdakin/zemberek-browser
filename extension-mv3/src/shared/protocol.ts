@@ -4,12 +4,10 @@ import type {
   WasmSpanIssue,
 } from "../wasm/zemberek-client";
 
-export type EngineProfile = "studio" | "lite";
 export type FieldScope = "prose" | "all-inputs" | "manual";
 
 export interface ExtensionSettings {
   enabled: boolean;
-  engineProfile: EngineProfile;
   circumflexMode: CircumflexOption;
   ignoreNonTurkish: boolean;
   suppressNativeSpellcheck: boolean;
@@ -19,7 +17,6 @@ export interface ExtensionSettings {
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
-  engineProfile: "studio",
   circumflexMode: "disambiguation",
   ignoreNonTurkish: true,
   suppressNativeSpellcheck: true,
@@ -28,6 +25,12 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 };
 
 export const CHECK_PORT_NAME = "zmbk-check";
+export const SIDEPANEL_PENDING_INSPECT_KEY = "zmbk_sidepanel_inspect";
+
+export interface PendingSidePanelInspect {
+  id: number;
+  text: string;
+}
 
 /** Shared input, storage, worker, and DOM safety bounds across MV3 surfaces. */
 export const LIMITS = {
@@ -117,7 +120,6 @@ export interface WorkerStats {
   activePortCount: number;
   wasmMemoryBytes: number;
   capabilities: number;
-  engineProfile: EngineProfile;
   userWordCount: number;
 }
 

@@ -1,4 +1,8 @@
-import { LIMITS } from "./shared/protocol";
+import {
+  LIMITS,
+  SIDEPANEL_PENDING_INSPECT_KEY,
+  type PendingSidePanelInspect,
+} from "./shared/protocol";
 import {
   createCopyFeedbackController,
   createDraftStorageController,
@@ -21,6 +25,7 @@ const copyFeedback = createCopyFeedbackController();
 const draftStorage = createDraftStorageController(LIMITS.DRAFT_STORAGE_MAX_CHARS);
 
 let isBusy = false;
+let lastHandledInspectId = 0;
 
 function setActionButtonsBusy(busy: boolean): void {
   isBusy = busy;
@@ -46,7 +51,75 @@ function resetPanelsToIdle(): void {
   );
 }
 
+async function applyInspectPayload(payload: PendingSidePanelInspect | undefined): Promise<void> {
+  if (!payload || typeof payload.text !== "string" || payload.id === lastHandledInspectId) {
+    return;
+  }
+  lastHandledInspectId = payload.id;
+  await chrome.storage.local.remove(SIDEPANEL_PENDING_INSPECT_KEY).catch(() => null);
+
+  const clipped = payload.text.slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
+  editorEl.value = clipped;
+  await draftStorage.saveImmediate(clipped);
+
+  if (!clipped.trim()) {
+    resetPanelsToIdle();
+    return;
+  }
+
+  if (isBusy) return;
+  setActionButtonsBusy(true);
+  try {
+    const canAnalyze = clipped.length <= LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS;
+    const [checkReply, morphReply] = await Promise.all([
+      chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "CHECK_PARAGRAPH", text: clipped },
+      }),
+      canAnalyze
+        ? chrome.runtime.sendMessage({
+            type: "PROXY_OFFSCREEN",
+            payload: { type: "ANALYZE", text: clipped },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (canAnalyze && morphReply?.ok && Array.isArray(morphReply.tokens)) {
+      renderMorphTokens(morphReply.tokens as TokenDisambiguation[], false);
+    } else {
+      showContainerMessage(
+        morphContainer,
+        'Çözümleme görmek için "Çözümle" düğmesine tıklayın.'
+      );
+    }
+
+    if (checkReply?.ok && Array.isArray(checkReply.issues)) {
+      renderIssues(
+        clipped,
+        checkReply.issues as WasmSpanIssue[],
+        Boolean(checkReply.skippedNonTurkish)
+      );
+    } else if (checkReply?.error) {
+      statusEl.textContent = "Sınır aşıldı";
+      showContainerMessage(issuesContainer, String(checkReply.error));
+    }
+  } finally {
+    setActionButtonsBusy(false);
+  }
+}
+
 async function initSidePanel(): Promise<void> {
+  const pendingRaw = await chrome.storage.local
+    .get(SIDEPANEL_PENDING_INSPECT_KEY)
+    .catch(() => ({} as Record<string, unknown>));
+  const pending = pendingRaw[SIDEPANEL_PENDING_INSPECT_KEY] as
+    | PendingSidePanelInspect
+    | undefined;
+  if (pending && typeof pending.text === "string") {
+    await applyInspectPayload(pending);
+    return;
+  }
+
   const saved = await draftStorage.loadRaw();
   if (saved !== undefined) {
     editorEl.value = saved.slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
@@ -328,6 +401,20 @@ btnClear.addEventListener("click", () => {
 
 btnSettings.addEventListener("click", () => {
   void chrome.runtime.openOptionsPage();
+});
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "SIDEPANEL_INSPECT_TEXT" && message.payload) {
+    void applyInspectPayload(message.payload as PendingSidePanelInspect);
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "local" && changes[SIDEPANEL_PENDING_INSPECT_KEY]?.newValue) {
+    void applyInspectPayload(
+      changes[SIDEPANEL_PENDING_INSPECT_KEY].newValue as PendingSidePanelInspect
+    );
+  }
 });
 
 void initSidePanel();

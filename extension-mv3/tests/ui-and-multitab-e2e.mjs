@@ -143,10 +143,10 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
         const domIn = document.getElementById("domain-input");
         const domBtn = document.getElementById("btn-add-domain");
         const chips = document.getElementById("dict-chips");
-        if (!p || !fs || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
+        if (!fs || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
         if (!chips.textContent.includes("Gökbörü")) return null;
         return {
-          profile: p.value,
+          hasRemovedProfileSelect: !p,
           fieldScope: fs.value,
           ignoreNonTr: ig.checked,
           suppressNative: sup.checked,
@@ -157,7 +157,7 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
       })()`
     );
   }, 10000);
-  assert.equal(optionsLoaded.profile, "studio");
+  assert.equal(optionsLoaded.hasRemovedProfileSelect, true);
   assert.equal(optionsLoaded.fieldScope, "prose");
   assert.equal(optionsLoaded.ignoreNonTr, true);
   assert.equal(optionsLoaded.suppressNative, true);
@@ -247,7 +247,16 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.ok(optionsInvalidDict.statusText.includes("Geçersiz"));
   assert.ok(!optionsInvalidDict.chipsText.includes("birden fazla"));
 
-  // 3. Side Panel UI, Stale Uygula Guard, Pagination, & Chunked 28k Normalize
+  // 3. Side Panel UI, Cold/Warm "Yan Panelde İncele", Stale Uygula Guard, Pagination, & Chunked 28k Normalize
+  await evalInSession(
+    cdp,
+    optSession,
+    `chrome.storage.local.set({
+      zmbk_scratch_draft: "Yarin kitablar hazir olucak.",
+      zmbk_sidepanel_inspect: { id: 1001, text: "Yarin kitablar hazir olucak." }
+    })`
+  );
+
   const { targetId: spTarget } = await cdp.send("Target.createTarget", {
     url: `chrome-extension://${extId}/sidepanel.html`,
   });
@@ -260,6 +269,59 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
     "Emulation.setDeviceMetricsOverride",
     { width: 340, height: 720, deviceScaleFactor: 2, mobile: false },
     spSession
+  );
+
+  const spColdInspect = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      spSession,
+      `(() => {
+        if (document.readyState !== "complete") return null;
+        const ed = document.getElementById("sp-editor");
+        const issueRows = document.querySelectorAll("#sp-issues .issue-row").length;
+        const morphRows = document.querySelectorAll("#sp-morph .morph-row").length;
+        if (!ed || ed.value !== "Yarin kitablar hazir olucak." || issueRows < 2 || morphRows < 3) {
+          return null;
+        }
+        return { text: ed.value, issueRows, morphRows };
+      })()`
+    );
+  }, 8000);
+  assert.equal(spColdInspect.text, "Yarin kitablar hazir olucak.");
+  assert.ok(spColdInspect.issueRows >= 2);
+  assert.ok(spColdInspect.morphRows >= 3);
+
+  // Warm "Yan Panelde İncele" while Side Panel is already open
+  await evalInSession(
+    cdp,
+    optSession,
+    `(async () => {
+      const payload = { id: 1002, text: "Bende toplantiya katilicam." };
+      await chrome.storage.local.set({ zmbk_scratch_draft: payload.text, zmbk_sidepanel_inspect: payload });
+      await chrome.runtime.sendMessage({ type: "SIDEPANEL_INSPECT_TEXT", payload }).catch(() => null);
+    })()`
+  );
+  const spWarmInspect = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      spSession,
+      `(() => {
+        const ed = document.getElementById("sp-editor");
+        const issueRows = document.querySelectorAll("#sp-issues .issue-row").length;
+        const morphRows = document.querySelectorAll("#sp-morph .morph-row").length;
+        if (!ed || ed.value !== "Bende toplantiya katilicam." || issueRows < 2 || morphRows < 3) {
+          return null;
+        }
+        return { text: ed.value, issueRows, morphRows };
+      })()`
+    );
+  }, 8000);
+  assert.equal(spWarmInspect.text, "Bende toplantiya katilicam.");
+
+  await evalInSession(
+    cdp,
+    spSession,
+    `(() => { document.getElementById("sp-btn-clear").click(); })()`
   );
 
   const spInitialScroll = await waitForCondition(async () => {

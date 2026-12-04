@@ -94,11 +94,9 @@ export function parseSettings(
   stored: Partial<ExtensionSettings> | undefined,
   fallback: ExtensionSettings = DEFAULT_SETTINGS
 ): ExtensionSettings {
-  const engineProfile = stored?.engineProfile ?? fallback.engineProfile;
   const circumflexMode = stored?.circumflexMode ?? fallback.circumflexMode;
   return {
     enabled: Boolean(stored?.enabled ?? fallback.enabled),
-    engineProfile: engineProfile === "lite" ? "lite" : "studio",
     circumflexMode:
       circumflexMode === "none" || circumflexMode === "full" || circumflexMode === "disambiguation"
         ? circumflexMode
