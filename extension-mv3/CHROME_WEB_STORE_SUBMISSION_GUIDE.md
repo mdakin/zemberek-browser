@@ -85,10 +85,9 @@ Because `manifest.json` declares `host_permissions` (`http://*/*`, `https://*/*`
 
 All required and recommended CWS graphics are converted to **24-bit RGB PNG (no alpha channel)** and ready to upload:
 - **Store Icon (`128×128` PNG):** ✅ `extension-mv3/dist/icons/icon-128.png`
-- **Screenshots (`1280×800` 24-bit RGB PNG):**
-  - ✅ `assets/cws/cws-screenshot-1-spellcheck.png` (Inline proofreading + hover suggestion card)
-  - ✅ `assets/cws/cws-screenshot-2-popup.png` (Material 3 toolbar Popup + per-site toggle)
-  - ✅ `assets/cws/cws-screenshot-3-sidepanel.png` (Side Panel Writing Studio + morphological analyzer)
+- **Screenshots (`1280×800` 24-bit RGB PNG — Turkish & English sets):**
+  - ✅ Turkish Store Listing (`-tr`): `assets/cws/cws-screenshot-1-spellcheck-tr.png`, `cws-screenshot-2-popup-tr.png`, `cws-screenshot-3-sidepanel-tr.png`
+  - ✅ English Store Listing (`-en`): `assets/cws/cws-screenshot-1-spellcheck-en.png`, `cws-screenshot-2-popup-en.png`, `cws-screenshot-3-sidepanel-en.png`
 - **Small Promo Tile (`440×280` 24-bit RGB PNG):** ✅ `assets/cws/cws-promo-small-440x280.png`
 
 **Strict CWS Image Rules (Violating These Blocks Upload):**
@@ -185,7 +184,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
    - **Category:** `Productivity` (or `Tools` / `Workflow & Planning` depending on current dashboard taxonomy)
    - **Language:** Default `Turkish` (`Türkçe`) — plus you can optionally switch the Store Listing language dropdown at the top of the page to `English` and paste the English Detailed Description from `extension-mv3/CHROMEWEBSTORE.md` so English searches (`"Turkish spellchecker"`, `"Turkish grammar"`) match too!
    - **Store Icon:** Upload `extension-mv3/dist/icons/icon-128.png`
-   - **Screenshots:** Upload `assets/cws/cws-screenshot-1-spellcheck.png`, `assets/cws/cws-screenshot-2-popup.png`, and `assets/cws/cws-screenshot-3-sidepanel.png` (`1280×800` 24-bit RGB)
+   - **Screenshots:** Upload the `-tr.png` set (`cws-screenshot-1-spellcheck-tr.png`, `cws-screenshot-2-popup-tr.png`, `cws-screenshot-3-sidepanel-tr.png`) on the default Turkish listing, and the `-en.png` set on the English listing (`1280×800` 24-bit RGB)
    - **Small Promo Tile:** Upload `assets/cws/cws-promo-small-440x280.png` (`440×280` 24-bit RGB)
    - **Homepage URL / Support URL:** `https://github.com/mdakin/zemberek-browser` and `https://github.com/mdakin/zemberek-browser/issues`
 4. Click **Save Draft**.
