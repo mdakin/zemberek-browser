@@ -1,6 +1,6 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
-**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.14`, Manifest V3)  
+**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.15`, Manifest V3)  
 **Extension Directory:** `extension-mv3/`  
 **Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
@@ -14,7 +14,7 @@
 | Manifest V3 configuration | `extension-mv3/manifest.json` |
 | Store listing copy & permission justifications | `extension-mv3/CHROMEWEBSTORE.md` |
 | Bilingual Privacy Policy (EN + TR) | `PRIVACY.md` |
-| Storage usage (`chrome.storage.sync` / `local`) | `extension-mv3/src/shared/storage.ts` |
+| Local storage usage (`chrome.storage.local` only) | `extension-mv3/src/shared/storage.ts` |
 | Production build script | `extension-mv3/scripts/build.mjs` |
 | End-to-end MV3 verification suite | `extension-mv3/tests/verify_mv3.mjs` |
 | 128×128 Store icon (ready) | `extension-mv3/dist/icons/icon-128.png` |
@@ -46,9 +46,9 @@ Before touching the dashboard, understand the **four specific triggers** in `Zem
    - **How to pass on the first try:**
      - In the dashboard's *"Are you using remote code?"* question, select **"No"** (`'wasm-unsafe-eval'` only allows instantiating the locally packaged `zemberek_wasm.wasm`; `connect-src 'self'` blocks every external network request).
      - Paste the ready-made **Reviewer Notes** block (Step 7) linking the public Rust workspace (`https://github.com/mdakin/zemberek-browser`) and explaining that `zemberek_studio.zmbk` (`22.8 MiB`) is a static read-only Turkish lexicon/language-model lookup table, not executable code.
-3. **`chrome.storage.sync` Consistency Across Code, Form, and `PRIVACY.md`:**
-   - `src/shared/storage.ts` saves user settings (`zmbk_settings`) and user-added custom dictionary words (`zmbk_dict_*`) via `chrome.storage.sync` (with local overflow in `chrome.storage.local`), while scratchpad text (`zmbk_scratch_draft`) stays strictly in `chrome.storage.local` on-device.
-   - Because `PRIVACY.md` and `CHROMEWEBSTORE.md` both state clearly that **no typed page text or personal data is collected by the developer** and only user preferences/custom words use Chrome's built-in `chrome.storage.sync`, your privacy form and policy match 100%.
+3. **100% On-Device `chrome.storage.local` Consistency Across Code, Form, and `PRIVACY.md`:**
+   - `src/shared/storage.ts` stores all user settings (`zmbk_settings`), custom dictionary words (`zmbk_user_words`), and scratchpad drafts (`zmbk_scratch_draft`) strictly on-device via `chrome.storage.local` (`chrome.storage.sync` is never called).
+   - Because zero bytes ever leave the device (not even to Chrome Sync), leaving all CWS data-collection checkboxes unchecked matches `PRIVACY.md` and the codebase 100% unambiguously.
 4. **CSP & Contact Alignment Already Applied (`v0.2.10`):**
    - `extension-mv3/manifest.json` (`object-src 'none';`) and `PRIVACY.md` (bilingual CSP disclosure + `Contact & Support` link) are already 100% aligned in `v0.2.10`.
 
@@ -169,7 +169,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
      • Tarayıcının çakışan alt çizgilerini otomatik gizleyerek temiz ve tek katmanlı görünüm sunma
      • Özel isim kesme işareti ve büyük/küçük harf uyumu denetimi
      • Google Docs ve PDF metinleri için her yerden erişilebilen Yan Panel Yazım Stüdyosu ve biçimbilimsel çözümleyici
-     • Kişisel özel sözlük desteği (eklediğiniz kelimeler Türkçe ekleriyle birlikte tanınır ve cihazlarınız arasında senkronize edilir)
+     • Kişisel özel sözlük desteği (eklediğiniz kelimeler yalnızca kendi bilgisayarınızda yerel olarak saklanır ve tüm Türkçe çekim ekleriyle birlikte tanınır)
 
      NASIL KULLANILIR
      1. Herhangi bir web sitesinde yazı yazarken renkli dalgalı çizgilerin üzerine gelin ve önerilen düzeltmeyi tek tıkla uygulayın (istediğiniz an Ctrl+Z ile geri alabilirsiniz).
@@ -209,7 +209,7 @@ Checks and corrects Turkish spelling, clitic spacing (-de/-da, mi, ki), and miss
   ```
 - **`storage` justification:**
   ```text
-  Stores the user's extension preferences (field scope, per-site toggles, circumflex rules), personal custom Turkish dictionary words (via chrome.storage.sync with chrome.storage.local overflow), and local side-panel scratchpad draft (via chrome.storage.local).
+  Stores the user's extension preferences (field scope, paused site domains, circumflex rules), personal custom Turkish dictionary words, and side-panel scratchpad draft strictly on the user's local device via chrome.storage.local (zero off-device transmission or cloud sync).
   ```
 - **`contextMenus` justification:**
   ```text

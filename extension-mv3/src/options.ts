@@ -3,7 +3,12 @@ import {
   type ExtensionSettings,
   type FieldScope,
 } from "./shared/protocol";
-import { isValidCustomDictionaryWord, normalizeDomainEntry } from "./shared/storage";
+import {
+  SETTINGS_KEY,
+  USER_DICT_KEY,
+  isValidCustomDictionaryWord,
+  normalizeDomainEntry,
+} from "./shared/storage";
 import { broadcastRecheckToTabs, renderChipList } from "./shared/ui-helpers";
 import type { CircumflexOption } from "./wasm/zemberek-client";
 
@@ -195,8 +200,8 @@ suppressNativeCheckbox.addEventListener("change", () => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "session") return;
-  if (areaName === "local" && !("zmbk_dict_overflow" in changes)) return;
+  if (areaName !== "local") return;
+  if (!(SETTINGS_KEY in changes) && !(USER_DICT_KEY in changes)) return;
   void (async () => {
     const resp = await chrome.runtime.sendMessage({ type: "GET_STATE" });
     if (resp?.ok) {

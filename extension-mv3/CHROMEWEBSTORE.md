@@ -22,7 +22,7 @@ Tarayıcının çakışan alt çizgilerini otomatik gizleyerek temiz ve tek katm
 Özel isim kesme işareti ve büyük/küçük harf uyumu denetimi
 Google Docs ve PDF metinleri için her yerden erişilebilen Yan Panel Yazım Stüdyosu ve biçimbilimsel çözümleyici
 Site bazında tek tıkla duraklatma, alan kapsamı seçimi ve şifre/kod/özel alanları otomatik dışlama koruması
-Kişisel özel sözlük desteği (eklediğiniz kelimeler Türkçe ekleriyle birlikte tanınır ve cihazlarınız arasında senkronize edilir)
+Kişisel özel sözlük desteği (eklediğiniz kelimeler yalnızca kendi cihazınızda yerel olarak saklanır ve tüm Türkçe çekim ekleriyle birlikte tanınır)
 
 Nasıl Kullanılır:
 Herhangi bir web sitesinde yazı yazarken renkli dalgalı çizgilerin üzerine gelerek önerilen düzeltmeyi tek tıkla uygulayın ve istediğiniz an Ctrl+Z ile geri alın. Seçili metinleri sağ tıklama menüsünden anında düzeltebilir, Türkçe karakterlerini tamamlayabilir veya "Yan Panelde İncele" ile doğrudan Yan Panel Yazım Stüdyosu'na aktararak kök ve ek çözümlemesini görebilirsiniz.
@@ -54,7 +54,7 @@ Turkish
 | Permission | Type | Justification |
 |------------|------|---------------|
 | `offscreen` | permissions | Hosts a single shared background language-checking worker across open tabs so Turkish dictionary models are loaded only once without slowing down web pages. |
-| `storage` | permissions | Saves the user's custom Turkish dictionary words, extension preferences, per-site toggles, and scratchpad draft locally and across signed-in Chrome devices. |
+| `storage` | permissions | Saves the user's custom Turkish dictionary words, extension preferences, per-site toggles, and scratchpad draft strictly on-device via `chrome.storage.local` with zero off-device transmission. |
 | `contextMenus` | permissions | Adds right-click menu actions allowing users to normalize, restore Turkish characters, or inspect selected text in the Zemberek Side Panel on any page. |
 | `activeTab` | permissions | Applies user-triggered right-click normalization/deasciification results to the active tab and refreshes editor underlines when settings change. |
 | `sidePanel` | permissions | Provides the persistent Zemberek Writing Studio side panel for checking and normalizing longer texts or clipboard content alongside Google Docs and PDFs. |
@@ -64,7 +64,7 @@ Turkish
 
 ### Data Collection
 
-**Does the extension collect user data?** No (all text checking runs 100% locally on-device; only user-added custom dictionary words and extension preferences are synced through the user's own Chrome account via `chrome.storage.sync`).
+**Does the extension collect user data?** No (100% of text checking, user preferences, paused domains, scratchpad drafts, and custom dictionary words remain strictly on-device via `chrome.storage.local`; zero bytes are ever transmitted off-device).
 
 ### Data Use Certification
 - [x] Data is NOT sold to third parties
@@ -75,6 +75,7 @@ Turkish
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.15 | 2026-12-04 | Migrated all settings and personal dictionary storage from `chrome.storage.sync` to strictly on-device `chrome.storage.local` (`0` bytes off-device transmission, zero sync quota throttling) and aligned `PRIVACY.md` and CWS disclosures. | Draft |
 | 0.2.14 | 2026-12-04 | Added toggleable Turkish special-character quick-insert bar (`ç ğ ı ö ş ü` / `Ç Ğ İ Ö Ş Ü`, no circumflexes, `Ctrl+Z` undo preserved, synced across Popup and Side Panel via `çğ` button) and simplified the `440×280` Small Promo Tile. | Draft |
 | 0.2.13 | 2026-12-04 | Streamlined extension bundle exclusively around the full `Studio` model (removing redundant `zemberek_lite.zmbk` and the `Motor Modu` dropdown, cutting ZIP size by ~2 MB) and added right-click `"Yan Panelde İncele"` to open the Side Panel, load the selected text, and automatically run proofreading + morphological analysis. | Draft |
 | 0.2.12 | 2026-12-03 | Added 2023–2026 TDK orthography & ghost-stem hygiene (`orthography.rs`), sensitive/code/JSON field eligibility hardening + `fieldScope` selector, per-site toggle (`Bu sitede aktif`) & disabled-domains list, iframe rich-text editor support (`all_frames` / `match_about_blank`), top-layer suggestion popover with `Yoksay` / `Sözlüğe Ekle` / `Tümünü Düzelt` + `850 ms` hover-bridge auto-hide, and subtle `1px` unbroken (`skip-ink: none`) wavy underlines across `<textarea>`, `<input>`, and `contenteditable`. | Draft |

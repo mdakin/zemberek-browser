@@ -65,6 +65,10 @@ export function verifyStaticMv3Compliance() {
     const code = fs.readFileSync(path.join(distDir, jsName), "utf8");
     assert.ok(!/\beval\s*\(/.test(code), `${jsName} must not call eval()`);
     assert.ok(!/\bnew\s+Function\s*\(/.test(code), `${jsName} must not call new Function()`);
+    assert.ok(
+      !/chrome\.storage\.sync\b/.test(code),
+      `${jsName} must use strictly local storage and never touch chrome.storage.sync`
+    );
   }
 
   const offscreenJs = fs.readFileSync(path.join(distDir, "offscreen.js"), "utf8");
@@ -75,45 +79,33 @@ export function verifyStaticMv3Compliance() {
 }
 
 export async function verifyChunkedStorageLogic() {
-  const syncStore = {};
   const localStore = {};
+  const forbidSync = () => {
+    throw new Error("chrome.storage.sync must never be invoked in full-local mode");
+  };
   globalThis.chrome = {
     storage: {
       sync: {
-        async get(keys) {
-          if (typeof keys === "string") return { [keys]: syncStore[keys] };
-          if (Array.isArray(keys)) {
-            const out = {};
-            for (const k of keys) if (k in syncStore) out[k] = syncStore[k];
-            return out;
-          }
-          return { ...syncStore };
-        },
-        async set(items) {
-          for (const [k, v] of Object.entries(items)) {
-            const byteLen = Buffer.byteLength(JSON.stringify(v), "utf8") + k.length;
-            assert.ok(
-              byteLen <= 8192,
-              `chrome.storage.sync key ${k} (${byteLen} B) exceeded QUOTA_BYTES_PER_ITEM (8192 B)`
-            );
-            syncStore[k] = structuredClone(v);
-          }
-        },
-        async remove(keys) {
-          const list = Array.isArray(keys) ? keys : [keys];
-          for (const k of list) delete syncStore[k];
-        },
+        get: forbidSync,
+        set: forbidSync,
+        remove: forbidSync,
       },
       local: {
         async get(keys) {
           if (typeof keys === "string") return { [keys]: localStore[keys] };
+          if (Array.isArray(keys)) {
+            const out = {};
+            for (const k of keys) if (k in localStore) out[k] = localStore[k];
+            return out;
+          }
           return { ...localStore };
         },
         async set(items) {
           Object.assign(localStore, structuredClone(items));
         },
-        async remove(key) {
-          delete localStore[key];
+        async remove(keys) {
+          const list = Array.isArray(keys) ? keys : [keys];
+          for (const k of list) delete localStore[k];
         },
       },
     },
@@ -139,8 +131,8 @@ export async function verifyChunkedStorageLogic() {
     "123456",
   ]);
   assert.ok(
-    Array.isArray(localStore.zmbk_dict_overflow) && localStore.zmbk_dict_overflow.length > 0,
-    "Expected automatic overflow into chrome.storage.local above 80 KB"
+    Array.isArray(localStore.zmbk_user_words) && localStore.zmbk_user_words.length === 5500,
+    "Expected all 5,500 valid words stored directly in chrome.storage.local"
   );
   const loadedBack = await storageMod.loadUserDictionary();
   assert.equal(
@@ -164,13 +156,15 @@ export async function verifyChunkedStorageLogic() {
   const savedSettings = await storageMod.saveSettings({
     fieldScope: "all-inputs",
     disabledDomains: manyDomains,
+    showCharBar: true,
   });
   assert.equal(
     savedSettings.disabledDomains.length,
     150,
-    "disabledDomains must cap at 150 entries to stay well under 8 KB sync quota"
+    "disabledDomains must cap at 150 entries"
   );
   assert.equal(savedSettings.fieldScope, "all-inputs");
+  assert.equal(savedSettings.showCharBar, true);
 
   const sanitizedOnChange = storageMod.parseSettings({
     fieldScope: "invalid-scope",
