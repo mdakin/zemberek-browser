@@ -1,8 +1,16 @@
 import {
+  applyDocumentTranslations,
+  formatLocaleNumber,
+  resolveUiLanguage,
+  t,
+  type MessageKey,
+} from "./shared/i18n";
+import {
   LIMITS,
   SIDEPANEL_PENDING_INSPECT_KEY,
   type ExtensionSettings,
   type PendingSidePanelInspect,
+  type ResolvedUiLanguage,
 } from "./shared/protocol";
 import { SETTINGS_KEY, parseSettings } from "./shared/storage";
 import {
@@ -26,12 +34,39 @@ const btnSettings = document.getElementById("sp-btn-settings") as HTMLButtonElem
 const issuesContainer = document.getElementById("sp-issues") as HTMLDivElement;
 const morphContainer = document.getElementById("sp-morph") as HTMLDivElement;
 
-const copyFeedback = createCopyFeedbackController();
+let currentLang: ResolvedUiLanguage = resolveUiLanguage("auto");
+
+type IssuesViewState =
+  | { kind: "idle" }
+  | {
+      kind: "issues";
+      text: string;
+      issues: readonly WasmSpanIssue[];
+      skippedNonTurkish: boolean;
+      maxVisible: number;
+    }
+  | { kind: "oversize"; currentLen: number };
+
+type MorphViewState =
+  | { kind: "idle" }
+  | {
+      kind: "tokens";
+      tokens: readonly TokenDisambiguation[];
+      selectedMode: boolean;
+      maxVisible: number;
+    }
+  | { kind: "oversize"; currentLen: number };
+
+let lastIssuesView: IssuesViewState = { kind: "idle" };
+let lastMorphView: MorphViewState = { kind: "idle" };
+
+const copyFeedback = createCopyFeedbackController(() => currentLang);
 const draftStorage = createDraftStorageController(LIMITS.DRAFT_STORAGE_MAX_CHARS);
 const charBar = initTurkishCharBar({
   barEl: spCharBar,
   toggleBtn: btnToggleChars,
   textarea: editorEl,
+  initialLang: currentLang,
   onVisibilityChange: (visible) => {
     void chrome.runtime.sendMessage({
       type: "UPDATE_SETTINGS",
@@ -59,13 +94,61 @@ function showContainerMessage(container: HTMLElement, text: string): void {
 }
 
 function resetPanelsToIdle(): void {
+  lastIssuesView = { kind: "idle" };
+  lastMorphView = { kind: "idle" };
   statusEl.textContent = "";
-  showContainerMessage(issuesContainer, "Henüz denetim çalıştırılmadı.");
-  showContainerMessage(
-    morphContainer,
-    'Çözümleme görmek için "Çözümle" düğmesine tıklayın.'
-  );
+  showContainerMessage(issuesContainer, t(currentLang, "spIssuesIdle"));
+  showContainerMessage(morphContainer, t(currentLang, "spMorphIdle"));
 }
+
+function applySidePanelLanguage(lang: ResolvedUiLanguage): void {
+  currentLang = lang;
+  applyDocumentTranslations(document, lang);
+  charBar.setLanguage(lang);
+
+  if (lastIssuesView.kind === "idle") {
+    showContainerMessage(issuesContainer, t(lang, "spIssuesIdle"));
+  } else if (lastIssuesView.kind === "issues") {
+    renderIssues(
+      lastIssuesView.text,
+      lastIssuesView.issues,
+      lastIssuesView.skippedNonTurkish,
+      lastIssuesView.maxVisible
+    );
+  } else if (lastIssuesView.kind === "oversize") {
+    const maxFmt = formatLocaleNumber(LIMITS.SIDE_PANEL_MAX_CHARS, lang);
+    statusEl.textContent = t(lang, "maxCharsBadge", { max: maxFmt });
+    showContainerMessage(
+      issuesContainer,
+      t(lang, "spOversizeTextError", {
+        current: formatLocaleNumber(lastIssuesView.currentLen, lang),
+        max: maxFmt,
+      })
+    );
+  }
+
+  if (lastMorphView.kind === "idle") {
+    showContainerMessage(morphContainer, t(lang, "spMorphIdle"));
+  } else if (lastMorphView.kind === "tokens") {
+    renderMorphTokens(
+      lastMorphView.tokens,
+      lastMorphView.selectedMode,
+      lastMorphView.maxVisible
+    );
+  } else if (lastMorphView.kind === "oversize") {
+    const maxFmt = formatLocaleNumber(LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS, lang);
+    statusEl.textContent = t(lang, "maxCharsBadge", { max: maxFmt });
+    showContainerMessage(
+      morphContainer,
+      t(lang, "spOversizeAnalyzeError", {
+        current: formatLocaleNumber(lastMorphView.currentLen, lang),
+        max: maxFmt,
+      })
+    );
+  }
+}
+
+applyDocumentTranslations(document, currentLang);
 
 async function applyInspectPayload(payload: PendingSidePanelInspect | undefined): Promise<void> {
   if (!payload || typeof payload.text !== "string" || payload.id === lastHandledInspectId) {
@@ -103,10 +186,8 @@ async function applyInspectPayload(payload: PendingSidePanelInspect | undefined)
     if (canAnalyze && morphReply?.ok && Array.isArray(morphReply.tokens)) {
       renderMorphTokens(morphReply.tokens as TokenDisambiguation[], false);
     } else {
-      showContainerMessage(
-        morphContainer,
-        'Çözümleme görmek için "Çözümle" düğmesine tıklayın.'
-      );
+      lastMorphView = { kind: "idle" };
+      showContainerMessage(morphContainer, t(currentLang, "spMorphIdle"));
     }
 
     if (checkReply?.ok && Array.isArray(checkReply.issues)) {
@@ -116,7 +197,7 @@ async function applyInspectPayload(payload: PendingSidePanelInspect | undefined)
         Boolean(checkReply.skippedNonTurkish)
       );
     } else if (checkReply?.error) {
-      statusEl.textContent = "Sınır aşıldı";
+      statusEl.textContent = t(currentLang, "spLimitExceeded");
       showContainerMessage(issuesContainer, String(checkReply.error));
     }
   } finally {
@@ -132,7 +213,9 @@ async function initSidePanel(): Promise<void> {
       .catch(() => ({} as Record<string, unknown>)),
   ]);
   if (stateResp?.ok && stateResp.settings) {
-    charBar.setVisible(Boolean((stateResp.settings as ExtensionSettings).showCharBar));
+    const s = stateResp.settings as ExtensionSettings;
+    applySidePanelLanguage(resolveUiLanguage(s.uiLanguage));
+    charBar.setVisible(Boolean(s.showCharBar));
   }
   const pending = pendingRaw[SIDEPANEL_PENDING_INSPECT_KEY] as
     | PendingSidePanelInspect
@@ -157,7 +240,9 @@ editorEl.addEventListener("paste", (ev) => {
   );
   const projected = editorEl.value.length - selLen + pasted.length;
   if (projected > LIMITS.SIDE_PANEL_MAX_CHARS) {
-    statusEl.textContent = `En fazla ${LIMITS.SIDE_PANEL_MAX_CHARS.toLocaleString("tr-TR")} karakter`;
+    statusEl.textContent = t(currentLang, "maxCharsBadge", {
+      max: formatLocaleNumber(LIMITS.SIDE_PANEL_MAX_CHARS, currentLang),
+    });
   }
 });
 
@@ -171,18 +256,24 @@ function renderIssues(
   skippedNonTurkish: boolean,
   maxVisible: number = LIMITS.SIDE_PANEL_ISSUE_PAGE_SIZE
 ): void {
+  lastIssuesView = { kind: "issues", text, issues, skippedNonTurkish, maxVisible };
+
   if (skippedNonTurkish) {
     statusEl.textContent = "";
-    showContainerMessage(
-      issuesContainer,
-      "Metin Türkçe olarak algılanmadığı için öneri gösterilmedi."
-    );
+    showContainerMessage(issuesContainer, t(currentLang, "spSkippedNonTurkish"));
     return;
   }
 
-  statusEl.textContent = issues.length > 0 ? `${issues.length} öneri` : "";
+  statusEl.textContent =
+    issues.length === 1
+      ? t(currentLang, "spIssueCountOne")
+      : issues.length > 1
+        ? t(currentLang, "spIssueCountMany", {
+            count: formatLocaleNumber(issues.length, currentLang),
+          })
+        : "";
   if (issues.length === 0) {
-    showContainerMessage(issuesContainer, "Yazım veya ek hatası bulunamadı.");
+    showContainerMessage(issuesContainer, t(currentLang, "spNoIssuesFound"));
     return;
   }
 
@@ -198,7 +289,7 @@ function renderIssues(
 
     const applyBtn = document.createElement("button");
     applyBtn.type = "button";
-    applyBtn.textContent = "Uygula";
+    applyBtn.textContent = t(currentLang, "btnApply");
     applyBtn.addEventListener("click", () => {
       // Guard against stale UTF-16 offsets if the user manually edited `#sp-editor` after running Denetle
       if (editorEl.value.slice(iss.utf16Start, iss.utf16End) !== rawSlice) {
@@ -223,7 +314,10 @@ function renderIssues(
     const moreBtn = document.createElement("button");
     moreBtn.type = "button";
     moreBtn.className = "adv-btn";
-    moreBtn.textContent = `Daha Fazla Göster (+${step} / toplam ${issues.length})`;
+    moreBtn.textContent = t(currentLang, "spShowMore", {
+      step: formatLocaleNumber(step, currentLang),
+      total: formatLocaleNumber(issues.length, currentLang),
+    });
     moreBtn.addEventListener("click", () => {
       renderIssues(
         text,
@@ -243,6 +337,8 @@ function renderMorphTokens(
   selectedMode: boolean,
   maxVisible: number = LIMITS.SIDE_PANEL_ANALYZE_PAGE_SIZE
 ): void {
+  lastMorphView = { kind: "tokens", tokens: allTokens, selectedMode, maxVisible };
+
   const visibleTokens = allTokens.slice(0, maxVisible);
   const rows: HTMLElement[] = visibleTokens.map((tok) => {
     const row = document.createElement("div");
@@ -278,7 +374,10 @@ function renderMorphTokens(
     moreBtn.type = "button";
     moreBtn.className = "adv-btn";
     moreBtn.id = "sp-btn-morph-more";
-    moreBtn.textContent = `Daha Fazla Göster (+${step} / toplam ${allTokens.length})`;
+    moreBtn.textContent = t(currentLang, "spShowMore", {
+      step: formatLocaleNumber(step, currentLang),
+      total: formatLocaleNumber(allTokens.length, currentLang),
+    });
     moreBtn.addEventListener("click", () => {
       renderMorphTokens(
         allTokens,
@@ -289,7 +388,11 @@ function renderMorphTokens(
     rows.push(moreBtn);
   }
 
-  statusEl.textContent = selectedMode ? `Seçim: ${allTokens.length} sözcük` : "";
+  statusEl.textContent = selectedMode
+    ? t(currentLang, "spSelectedWordCount", {
+        count: formatLocaleNumber(allTokens.length, currentLang),
+      })
+    : "";
   morphContainer.replaceChildren(...rows);
 }
 
@@ -297,11 +400,15 @@ function checkSidePanelMaxChars(text: string): boolean {
   if (text.length <= LIMITS.SIDE_PANEL_MAX_CHARS) {
     return true;
   }
-  const maxFmt = LIMITS.SIDE_PANEL_MAX_CHARS.toLocaleString("tr-TR");
-  statusEl.textContent = `En fazla ${maxFmt} karakter`;
+  lastIssuesView = { kind: "oversize", currentLen: text.length };
+  const maxFmt = formatLocaleNumber(LIMITS.SIDE_PANEL_MAX_CHARS, currentLang);
+  statusEl.textContent = t(currentLang, "maxCharsBadge", { max: maxFmt });
   showContainerMessage(
     issuesContainer,
-    `Metin çok uzun (${text.length.toLocaleString("tr-TR")} karakter). Tek seferde en fazla ${maxFmt} karakter işlenebilir.`
+    t(currentLang, "spOversizeTextError", {
+      current: formatLocaleNumber(text.length, currentLang),
+      max: maxFmt,
+    })
   );
   return false;
 }
@@ -324,7 +431,7 @@ async function runCheck(): Promise<void> {
         Boolean(reply.skippedNonTurkish)
       );
     } else if (reply?.error) {
-      statusEl.textContent = "Sınır aşıldı";
+      statusEl.textContent = t(currentLang, "spLimitExceeded");
       showContainerMessage(issuesContainer, String(reply.error));
     }
   } finally {
@@ -334,7 +441,7 @@ async function runCheck(): Promise<void> {
 
 async function runSidePanelTransform(
   op: "NORMALIZE" | "DEASCIIFY",
-  doneLabel: string
+  doneKey: MessageKey
 ): Promise<void> {
   const text = editorEl.value;
   if (!text.trim() || isBusy) return;
@@ -352,7 +459,7 @@ async function runSidePanelTransform(
       await draftStorage.saveImmediate(editorEl.value);
       updated = true;
     } else if (reply?.error) {
-      statusEl.textContent = "Sınır aşıldı";
+      statusEl.textContent = t(currentLang, "spLimitExceeded");
       showContainerMessage(issuesContainer, String(reply.error));
     }
   } finally {
@@ -362,14 +469,18 @@ async function runSidePanelTransform(
     if (editorEl.value.length <= LIMITS.POPUP_MAX_CHARS) {
       await runCheck();
     } else {
-      statusEl.textContent = doneLabel;
+      statusEl.textContent = t(currentLang, doneKey);
     }
   }
 }
 
 btnCheck.addEventListener("click", () => void runCheck());
-btnNormalize.addEventListener("click", () => void runSidePanelTransform("NORMALIZE", "Düzeltildi"));
-btnDeasc.addEventListener("click", () => void runSidePanelTransform("DEASCIIFY", "Tamamlandı"));
+btnNormalize.addEventListener("click", () =>
+  void runSidePanelTransform("NORMALIZE", "spNormalizedDone")
+);
+btnDeasc.addEventListener("click", () =>
+  void runSidePanelTransform("DEASCIIFY", "spDeasciifiedDone")
+);
 
 btnMorph.addEventListener("click", () => {
   void (async () => {
@@ -382,11 +493,15 @@ btnMorph.addEventListener("click", () => {
     if (!targetText.trim()) return;
 
     if (targetText.length > LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS) {
-      const maxFmt = LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS.toLocaleString("tr-TR");
-      statusEl.textContent = `En fazla ${maxFmt} karakter`;
+      lastMorphView = { kind: "oversize", currentLen: targetText.length };
+      const maxFmt = formatLocaleNumber(LIMITS.SIDE_PANEL_ANALYZE_MAX_CHARS, currentLang);
+      statusEl.textContent = t(currentLang, "maxCharsBadge", { max: maxFmt });
       showContainerMessage(
         morphContainer,
-        `Çözümle en fazla ${maxFmt} karakter üzerinde çalışır (şu an ${targetText.length.toLocaleString("tr-TR")} karakter). Metni kısaltın veya çözümlemek istediğiniz cümleyi seçip tekrar tıklayın.`
+        t(currentLang, "spOversizeAnalyzeError", {
+          current: formatLocaleNumber(targetText.length, currentLang),
+          max: maxFmt,
+        })
       );
       return;
     }
@@ -403,7 +518,7 @@ btnMorph.addEventListener("click", () => {
           Boolean(selectedText.trim())
         );
       } else if (reply?.error) {
-        statusEl.textContent = "Sınır aşıldı";
+        statusEl.textContent = t(currentLang, "spLimitExceeded");
         showContainerMessage(morphContainer, String(reply.error));
       }
     } finally {
@@ -435,6 +550,10 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   if (changes[SETTINGS_KEY]?.newValue) {
     const parsed = parseSettings(changes[SETTINGS_KEY].newValue as Partial<ExtensionSettings>);
+    const nextLang = resolveUiLanguage(parsed.uiLanguage);
+    if (nextLang !== currentLang) {
+      applySidePanelLanguage(nextLang);
+    }
     charBar.setVisible(parsed.showCharBar);
   }
   if (changes[SIDEPANEL_PENDING_INSPECT_KEY]?.newValue) {

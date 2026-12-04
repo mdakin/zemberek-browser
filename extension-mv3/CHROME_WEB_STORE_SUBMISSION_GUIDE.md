@@ -1,6 +1,6 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
-**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.15`, Manifest V3)  
+**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.16`, Manifest V3, `TR` + `EN` localized)  
 **Extension Directory:** `extension-mv3/`  
 **Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
@@ -154,8 +154,8 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
 
 ### Step 5: Upload the ZIP & Fill Out the `Store Listing` Tab
 
-1. In https://chrome.google.com/webstore/devconsole, click **+ New Item** (top right) and upload `zemberek-cws-v0.2.15.zip` (or `zemberek-chrome-extension-v0.2.15.zip`).
-2. Notice `Title` (`Zemberek Türkçe Asistan`) and `Summary` (`Türkçe yazım denetimi, ek ayırma/birleştirme, deasciifier ve metin düzeltme asistanı.`) auto-populate from `manifest.json`.
+1. In https://chrome.google.com/webstore/devconsole, click **+ New Item** (top right) and upload `zemberek-cws-v0.2.16.zip` (or `zemberek-chrome-extension-v0.2.16.zip`).
+2. Because `manifest.json` includes `_locales/tr/messages.json` (`default_locale: "tr"`) and `_locales/en/messages.json`, `Title` and `Summary` auto-populate for **both** `Turkish` and `English` in the Store Listing language switcher (and the extension UI automatically renders in English on the CWS reviewer's `en-US` browser, with a live `Auto / Türkçe / English` selector in Settings).
 3. Fill the **Store Listing** fields (plain text only — CWS strips Markdown):
    - **Detailed Description** *(copy-paste directly — stripped of implementation jargon per CWS best practices, includes user support contact)*:
      ```text
@@ -183,7 +183,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
      Hata bildirimi ve önerileriniz için: https://github.com/mdakin/zemberek-browser/issues
      ```
    - **Category:** `Productivity` (or `Tools` / `Workflow & Planning` depending on current dashboard taxonomy)
-   - **Language:** `Turkish` (`Türkçe`)
+   - **Language:** Default `Turkish` (`Türkçe`) — plus you can optionally switch the Store Listing language dropdown at the top of the page to `English` and paste the English Detailed Description from `extension-mv3/CHROMEWEBSTORE.md` so English searches (`"Turkish spellchecker"`, `"Turkish grammar"`) match too!
    - **Store Icon:** Upload `extension-mv3/dist/icons/icon-128.png`
    - **Screenshots:** Upload `assets/cws/cws-screenshot-1-spellcheck.png`, `assets/cws/cws-screenshot-2-popup.png`, and `assets/cws/cws-screenshot-3-sidepanel.png` (`1280×800` 24-bit RGB)
    - **Small Promo Tile:** Upload `assets/cws/cws-promo-small-440x280.png` (`440×280` 24-bit RGB)
@@ -279,8 +279,8 @@ In the **Privacy Practices** (or submission confirmation) **Additional Notes / T
 
 ## 4. What to Expect After Clicking Submit & Future Updates
 
-- **Initial Review Timeline:** Because `http://*/*` + `https://*/*` `host_permissions` require manual review, expect **`3–7` business days** for `v0.2.15` (status in dashboard changes from `Pending review` → `Published`).
-- **Subsequent Updates (`v0.2.16+`):** Once `host_permissions` have been approved on your initial release, routine bug-fix and model updates that do **not** add new permissions in `manifest.json` typically pass review in **under 24 hours**.
+- **Initial Review Timeline:** Because `http://*/*` + `https://*/*` `host_permissions` require manual review, expect **`3–7` business days** for `v0.2.16` (status in dashboard changes from `Pending review` → `Published`).
+- **Subsequent Updates (`v0.2.17+`):** Once `host_permissions` have been approved on your initial release, routine bug-fix and model updates that do **not** add new permissions in `manifest.json` typically pass review in **under 24 hours**.
 - **Checklist for Every Future Update:**
   1. Bump `"version"` in `extension-mv3/manifest.json` (CWS rejects any ZIP whose version is `<=` the previously uploaded version, even if the previous upload was cancelled).
   2. Add a row to the `Version History` table in `extension-mv3/CHROMEWEBSTORE.md`.

@@ -1,5 +1,16 @@
-import { LIMITS, type ExtensionSettings } from "./shared/protocol";
-import { isDomainInDisabledList, normalizeDomainEntry } from "./shared/storage";
+import {
+  applyDocumentTranslations,
+  formatLocaleNumber,
+  resolveUiLanguage,
+  t,
+} from "./shared/i18n";
+import { LIMITS, type ExtensionSettings, type ResolvedUiLanguage } from "./shared/protocol";
+import {
+  SETTINGS_KEY,
+  isDomainInDisabledList,
+  normalizeDomainEntry,
+  parseSettings,
+} from "./shared/storage";
 import {
   broadcastRecheckToTabs,
   createCopyFeedbackController,
@@ -21,12 +32,16 @@ const siteDomainBadge = document.getElementById("site-domain-badge") as HTMLSpan
 const btnOpenSidePanel = document.getElementById("btn-open-sidepanel") as HTMLButtonElement;
 const btnOpenSettings = document.getElementById("btn-open-settings") as HTMLButtonElement;
 
-const copyFeedback = createCopyFeedbackController();
+let currentLang: ResolvedUiLanguage = resolveUiLanguage("auto");
+let hasLongSidePanelDraft = false;
+
+const copyFeedback = createCopyFeedbackController(() => currentLang);
 const draftStorage = createDraftStorageController(LIMITS.POPUP_MAX_CHARS);
 const charBar = initTurkishCharBar({
   barEl: popupCharBar,
   toggleBtn: btnToggleChars,
   textarea: scratchInput,
+  initialLang: currentLang,
   onVisibilityChange: (visible) => {
     void chrome.runtime.sendMessage({
       type: "UPDATE_SETTINGS",
@@ -34,6 +49,19 @@ const charBar = initTurkishCharBar({
     });
   },
 });
+
+function applyPopupLanguage(lang: ResolvedUiLanguage): void {
+  currentLang = lang;
+  applyDocumentTranslations(document, lang);
+  charBar.setLanguage(lang);
+  if (hasLongSidePanelDraft && !scratchInput.value) {
+    scratchInput.placeholder = t(lang, "popupLongDraftPlaceholder", {
+      max: formatLocaleNumber(LIMITS.POPUP_MAX_CHARS, lang),
+    });
+  }
+}
+
+applyPopupLanguage(currentLang);
 
 let isBusy = false;
 let activeSiteHostname: string | null = null;
@@ -59,24 +87,32 @@ async function refreshPopupState(): Promise<void> {
     chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []),
   ]);
 
+  if (stateResp?.ok && stateResp.settings) {
+    const s = stateResp.settings as ExtensionSettings;
+    applyPopupLanguage(resolveUiLanguage(s.uiLanguage));
+    toggleEnabled.checked = s.enabled;
+    charBar.setVisible(Boolean(s.showCharBar));
+    cachedDisabledDomains = [...(s.disabledDomains ?? [])];
+  }
+
   if (savedDraft !== undefined && !scratchInput.value) {
     // Do not clobber longer Side Panel drafts simply by opening the Popup
     if (savedDraft.length <= LIMITS.POPUP_MAX_CHARS) {
+      hasLongSidePanelDraft = false;
       scratchInput.value = savedDraft;
     } else {
-      scratchInput.placeholder =
-        "Uzun taslak Yan Panelde kayıtlı (15.000+ karakter)…";
+      hasLongSidePanelDraft = true;
+      scratchInput.placeholder = t(currentLang, "popupLongDraftPlaceholder", {
+        max: formatLocaleNumber(LIMITS.POPUP_MAX_CHARS, currentLang),
+      });
     }
   }
 
   const host = extractHttpHostname(activeTabs[0]?.url);
   activeSiteHostname = host;
 
-  if (stateResp?.ok) {
+  if (stateResp?.ok && stateResp.settings) {
     const s = stateResp.settings as ExtensionSettings;
-    toggleEnabled.checked = s.enabled;
-    charBar.setVisible(Boolean(s.showCharBar));
-    cachedDisabledDomains = [...(s.disabledDomains ?? [])];
     if (host) {
       siteDomainBadge.textContent = host;
       toggleSiteEnabled.checked = !isDomainInDisabledList(host, cachedDisabledDomains);
@@ -95,7 +131,9 @@ async function runPopupTransform(op: "NORMALIZE" | "DEASCIIFY"): Promise<void> {
     copyFeedback.report(
       btnCopy,
       false,
-      `En fazla ${LIMITS.POPUP_MAX_CHARS.toLocaleString("tr-TR")} karakter`
+      t(currentLang, "maxCharsBadge", {
+        max: formatLocaleNumber(LIMITS.POPUP_MAX_CHARS, currentLang),
+      })
     );
     return;
   }
@@ -115,6 +153,7 @@ async function runPopupTransform(op: "NORMALIZE" | "DEASCIIFY"): Promise<void> {
 }
 
 scratchInput.addEventListener("input", () => {
+  hasLongSidePanelDraft = false;
   draftStorage.scheduleSave(scratchInput.value);
 });
 
@@ -154,7 +193,9 @@ btnDeasciify.addEventListener("click", () => void runPopupTransform("DEASCIIFY")
 btnCopy.addEventListener("click", () => void copyFeedback.copyWithFeedback(btnCopy, scratchInput.value));
 
 btnClear.addEventListener("click", () => {
+  hasLongSidePanelDraft = false;
   scratchInput.value = "";
+  scratchInput.placeholder = t(currentLang, "popupPlaceholder");
   void draftStorage.clear();
   scratchInput.focus();
 });
@@ -172,6 +213,19 @@ btnOpenSidePanel.addEventListener("click", () => {
       window.close();
     }
   })();
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes[SETTINGS_KEY]?.newValue) return;
+  const parsed = parseSettings(changes[SETTINGS_KEY].newValue as Partial<ExtensionSettings>);
+  applyPopupLanguage(resolveUiLanguage(parsed.uiLanguage));
+  toggleEnabled.checked = parsed.enabled;
+  charBar.setVisible(parsed.showCharBar);
+  cachedDisabledDomains = [...parsed.disabledDomains];
+  if (activeSiteHostname) {
+    toggleSiteEnabled.checked = !isDomainInDisabledList(activeSiteHostname, cachedDisabledDomains);
+    toggleSiteEnabled.disabled = !parsed.enabled;
+  }
 });
 
 void refreshPopupState();

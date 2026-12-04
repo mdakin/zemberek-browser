@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "116",
-  "name": "Zemberek Türkçe Asistan",
-  "short_name": "Zemberek",
-  "version": "0.2.15",
-  "description": "Türkçe yazım denetimi, ek ayırma/birleştirme, deasciifier ve metin düzeltme asistanı.",
+  "default_locale": "tr",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "version": "0.2.16",
+  "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -13,7 +14,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Zemberek Türkçe Asistan",
+    "default_title": "__MSG_extName__",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

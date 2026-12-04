@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Zemberek Turkish Writing Assistant",
+    "description": "Extension name shown in Chrome Web Store and chrome://extensions"
+  },
+  "extShortName": {
+    "message": "Zemberek",
+    "description": "Short extension name"
+  },
+  "extDescription": {
+    "message": "Offline Turkish spellchecker, clitic spacing fixer, deasciifier, and morphological writing assistant.",
+    "description": "Extension summary (<= 132 characters)"
+  }
+}

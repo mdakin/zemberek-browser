@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <title>Zemberek Türkçe Asistan</title>
+    <title data-i18n="appTitle">Zemberek Türkçe Asistan</title>
     <link rel="stylesheet" href="ui-common.css" />
     <style>
       body {
@@ -117,9 +117,9 @@
     <div class="top-bar">
       <div class="brand">
         <img src="icons/zemberek-icon.svg" width="18" height="18" alt="" />
-        <span>Zemberek Türkçe Asistan</span>
+        <span data-i18n="appTitle">Zemberek Türkçe Asistan</span>
       </div>
-      <button id="btn-open-settings" type="button" class="icon-btn ghost" aria-label="Eklenti ayarlarını aç" title="Ayarlar">
+      <button id="btn-open-settings" type="button" class="icon-btn ghost" data-i18n-aria-label="openSettingsAria" data-i18n-title="settingsTitle" aria-label="Eklenti ayarlarını aç" title="Ayarlar">
         <svg class="icon-svg" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -129,18 +129,20 @@
 
     <textarea
       id="scratch-input"
+      lang="tr"
       maxlength="15000"
+      data-i18n-placeholder="popupPlaceholder"
       placeholder="Metni buraya yazın veya yapıştırın…"
     ></textarea>
 
-    <div id="popup-char-bar" class="tr-char-bar" role="toolbar" aria-label="Türkçe harfler" hidden></div>
+    <div id="popup-char-bar" class="tr-char-bar" lang="tr" role="toolbar" data-i18n-aria-label="charBarToolbarAria" aria-label="Türkçe harfler" hidden></div>
 
     <div class="btn-row">
-      <button id="btn-normalize" type="button">Düzelt</button>
-      <button id="btn-deasciify" type="button">Deasciify</button>
-      <button id="btn-toggle-chars" type="button" class="char-toggle-btn" aria-label="Türkçe harf çubuğunu göster veya gizle" aria-pressed="false" title="Türkçe Harfler (ç ğ ı ö ş ü)">çğ</button>
+      <button id="btn-normalize" type="button" data-i18n="btnNormalize">Düzelt</button>
+      <button id="btn-deasciify" type="button" data-i18n="btnDeasciify">Deasciify</button>
+      <button id="btn-toggle-chars" type="button" class="char-toggle-btn" data-i18n-aria-label="toggleCharBarAria" data-i18n-title="toggleCharBarTitle" aria-label="Türkçe harf çubuğunu göster veya gizle" aria-pressed="false" title="Türkçe Harfler (ç ğ ı ö ş ü)">çğ</button>
       <span class="copy-wrap">
-        <button id="btn-copy" type="button" class="icon-btn copy-btn" aria-label="Metni panoya kopyala" title="Kopyala">
+        <button id="btn-copy" type="button" class="icon-btn copy-btn" data-i18n-aria-label="copyAria" data-i18n-title="copyTitle" aria-label="Metni panoya kopyala" title="Kopyala">
           <svg class="icon-svg icon-copy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -151,7 +153,7 @@
         </button>
         <span class="copy-tip" role="status"></span>
       </span>
-      <button id="btn-clear" type="button" class="icon-btn" aria-label="Metni temizle" title="Temizle">
+      <button id="btn-clear" type="button" class="icon-btn" data-i18n-aria-label="clearAria" data-i18n-title="clearTitle" aria-label="Metni temizle" title="Temizle">
         <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 6h18"></path>
           <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -163,7 +165,7 @@
     <div id="site-toggle-row" class="site-row" hidden>
       <label class="switch-label" for="toggle-site-enabled">
         <input id="toggle-site-enabled" class="md-switch" type="checkbox" role="switch" checked />
-        <span>Bu sitede aktif</span>
+        <span data-i18n="siteActiveSwitch">Bu sitede aktif</span>
       </label>
       <span id="site-domain-badge" class="site-domain-pill"></span>
     </div>
@@ -171,9 +173,9 @@
     <div class="footer-row">
       <label class="switch-label" for="toggle-enabled">
         <input id="toggle-enabled" class="md-switch" type="checkbox" role="switch" checked />
-        <span>Sayfa içi denetim aktif</span>
+        <span data-i18n="inPageActiveSwitch">Sayfa içi denetim aktif</span>
       </label>
-      <button id="btn-open-sidepanel" type="button" class="icon-btn" aria-label="Yan panelde aç" title="Yan Panelde Aç">
+      <button id="btn-open-sidepanel" type="button" class="icon-btn" data-i18n-aria-label="openSidePanelAria" data-i18n-title="openSidePanelTitle" aria-label="Yan panelde aç" title="Yan Panelde Aç">
         <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="3" width="18" height="18" rx="2"></rect>
           <line x1="15" y1="3" x2="15" y2="21"></line>

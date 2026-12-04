@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <title>Zemberek Ayarları</title>
+    <title data-i18n="optionsPageTitle">Zemberek Ayarları</title>
     <link rel="stylesheet" href="ui-common.css" />
     <style>
       body {
@@ -176,50 +176,60 @@
   <body>
     <h1>
       <img src="icons/zemberek-icon.svg" width="18" height="18" alt="" />
-      <span>Zemberek Eklenti Ayarları</span>
+      <span data-i18n="optionsHeading">Zemberek Eklenti Ayarları</span>
     </h1>
 
     <div class="group">
       <div class="field">
-        <label class="field-label" for="opt-field-scope">Denetlenecek Metin Alanları</label>
-        <select id="opt-field-scope" aria-describedby="hint-field-scope">
-          <option value="prose">Çok Satırlı Yazılar ve Konu/Başlık Satırları (Önerilen)</option>
-          <option value="all-inputs">Tüm Uygun Metin Kutuları (Şifre ve Özel Alanlar Hariç)</option>
-          <option value="manual">Yalnız Sağ Tık ve Yan Panel (Otomatik Alt Çizgi Yok)</option>
+        <label class="field-label" for="opt-ui-lang" data-i18n="optUiLangLabel">Arayüz Dili</label>
+        <select id="opt-ui-lang" name="uiLanguage" aria-describedby="hint-ui-lang">
+          <option value="auto" data-i18n="optUiLangAuto">Otomatik (Tarayıcı Dili)</option>
+          <option value="tr" lang="tr">Türkçe</option>
+          <option value="en" lang="en">English</option>
         </select>
-        <span id="hint-field-scope" class="field-hint">Şifre, e-posta, telefon, arama, doğrulama kodu ve kod editörleri her zaman otomatik dışlanır.</span>
+        <span id="hint-ui-lang" class="field-hint" data-i18n="optUiLangHint">Açılır pencere, yan panel, öneri kartı ve sağ tık menüsü dilini belirler.</span>
       </div>
 
       <div class="field">
-        <label class="field-label" for="opt-circumflex">Şapkalı Harf (â / î / û)</label>
-        <select id="opt-circumflex" aria-describedby="hint-circumflex">
-          <option value="disambiguation">Yalnız Anlam Ayırıcı (hala → hâlâ, kar → kâr)</option>
-          <option value="none">Ekleme</option>
-          <option value="full">Tam TDK</option>
+        <label class="field-label" for="opt-field-scope" data-i18n="optFieldScopeLabel">Denetlenecek Metin Alanları</label>
+        <select id="opt-field-scope" name="fieldScope" aria-describedby="hint-field-scope">
+          <option value="prose" data-i18n="optFieldScopeProse">Çok Satırlı Yazılar ve Konu/Başlık Satırları (Önerilen)</option>
+          <option value="all-inputs" data-i18n="optFieldScopeAllInputs">Tüm Uygun Metin Kutuları (Şifre ve Özel Alanlar Hariç)</option>
+          <option value="manual" data-i18n="optFieldScopeManual">Yalnız Sağ Tık ve Yan Panel (Otomatik Alt Çizgi Yok)</option>
         </select>
-        <span id="hint-circumflex" class="field-hint">Deasciify işlemi sırasında düzeltme işareti tercihini belirler.</span>
+        <span id="hint-field-scope" class="field-hint" data-i18n="optFieldScopeHint">Şifre, e-posta, telefon, arama, doğrulama kodu ve kod editörleri her zaman otomatik dışlanır.</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="opt-circumflex" data-i18n="optCircumflexLabel">Şapkalı Harf (â / î / û)</label>
+        <select id="opt-circumflex" name="circumflexMode" aria-describedby="hint-circumflex">
+          <option value="disambiguation" data-i18n="optCircumflexDisambig">Yalnız Anlam Ayırıcı (hala → hâlâ, kar → kâr)</option>
+          <option value="none" data-i18n="optCircumflexNone">Ekleme</option>
+          <option value="full" data-i18n="optCircumflexFull">Tam TDK</option>
+        </select>
+        <span id="hint-circumflex" class="field-hint" data-i18n="optCircumflexHint">Deasciify işlemi sırasında düzeltme işareti tercihini belirler.</span>
       </div>
     </div>
 
     <div class="group switches-group">
       <label class="switch-row" for="opt-ignore-non-tr">
-        <span>Türkçe olmayan (İngilizce vb.) metinlerde öneri gösterme</span>
+        <span data-i18n="optIgnoreNonTr">Türkçe olmayan (İngilizce vb.) metinlerde öneri gösterme</span>
         <input id="opt-ignore-non-tr" class="md-switch" type="checkbox" role="switch" checked />
       </label>
 
       <label class="switch-row" for="opt-suppress-native">
-        <span>Zemberek aktifken tarayıcının çakışan yazım çizgilerini gizle</span>
+        <span data-i18n="optSuppressNative">Zemberek aktifken tarayıcının çakışan yazım çizgilerini gizle</span>
         <input id="opt-suppress-native" class="md-switch" type="checkbox" role="switch" checked />
       </label>
     </div>
 
     <div class="group">
       <div class="field">
-        <label class="field-label" for="dict-word-input">Özel Sözlük</label>
-        <span id="hint-dict" class="field-hint">Eklediğiniz özel isim ve terimler tüm Türkçe çekim ekleriyle birlikte tanınır.</span>
+        <label class="field-label" for="dict-word-input" data-i18n="optDictLabel">Özel Sözlük</label>
+        <span id="hint-dict" class="field-hint" data-i18n="optDictHint">Eklediğiniz özel isim ve terimler tüm Türkçe çekim ekleriyle birlikte tanınır.</span>
         <div class="dict-input-row">
-          <input id="dict-word-input" type="text" maxlength="64" aria-describedby="hint-dict" placeholder="Örn: Gökbörü, kankitap…" />
-          <button id="btn-add-word" type="button">Ekle</button>
+          <input id="dict-word-input" lang="tr" type="text" maxlength="64" aria-describedby="hint-dict" data-i18n-placeholder="optDictPlaceholder" placeholder="Örn: Gökbörü, kankitap…" />
+          <button id="btn-add-word" type="button" data-i18n="btnAdd">Ekle</button>
         </div>
         <div id="dict-chips" class="dict-chips"></div>
       </div>
@@ -227,11 +237,11 @@
 
     <div class="group">
       <div class="field">
-        <label class="field-label" for="domain-input">Devre Dışı Siteler</label>
-        <span id="hint-domains" class="field-hint">Sayfa içi otomatik yazım denetiminin duraklatılacağı alan adları.</span>
+        <label class="field-label" for="domain-input" data-i18n="optDomainsLabel">Devre Dışı Siteler</label>
+        <span id="hint-domains" class="field-hint" data-i18n="optDomainsHint">Sayfa içi otomatik yazım denetiminin duraklatılacağı alan adları.</span>
         <div class="dict-input-row">
-          <input id="domain-input" type="text" maxlength="128" aria-describedby="hint-domains" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Örn: github.com, localhost…" />
-          <button id="btn-add-domain" type="button">Ekle</button>
+          <input id="domain-input" type="text" maxlength="128" aria-describedby="hint-domains" autocapitalize="none" autocorrect="off" spellcheck="false" data-i18n-placeholder="optDomainsPlaceholder" placeholder="Örn: github.com, localhost…" />
+          <button id="btn-add-domain" type="button" data-i18n="btnAdd">Ekle</button>
         </div>
         <div id="domain-chips" class="dict-chips"></div>
       </div>

@@ -1,13 +1,13 @@
-# Zemberek Türkçe Asistan (Chrome MV3 v0.2.15) — Kurulum, Test ve Davranış Rehberi
+# Zemberek Türkçe Asistan (Chrome MV3 v0.2.16) — Kurulum, Test ve Davranış Rehberi
 
-Bu klasördeki **`zemberek-chrome-extension-v0.2.15.zip`** paketi, Zemberek'in Rust + WebAssembly **Studio** motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı ve %100 yerel depolamayla (`chrome.storage.local`)** çalıştıran eklentinin kurulabilir sürümüdür.
+Bu klasördeki **`zemberek-chrome-extension-v0.2.16.zip`** paketi, Zemberek'in Rust + WebAssembly **Studio** motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı, Türkçe/İngilizce (`TR/EN`) arayüz desteğiyle ve %100 yerel depolamayla (`chrome.storage.local`)** çalıştıran eklentinin kurulabilir sürümüdür.
 
 ---
 
 ## 1. Hızlı Kurulum (1 Dakika — Windows / macOS / Linux)
 
-1. **`zemberek-chrome-extension-v0.2.15.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.15` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
-   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.15.zip -d zemberek-chrome-extension`
+1. **`zemberek-chrome-extension-v0.2.16.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.16` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
+   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.16.zip -d zemberek-chrome-extension`
 2. Google Chrome adres çubuğuna **`chrome://extensions`** yazıp Enter'a basın.
 3. Sağ üst köşedeki **Geliştirici modu (Developer mode)** anahtarını **AÇIK** konuma getirin.
 4. Sol üstte beliren **Paketlenmemiş öğe yükle (Load unpacked)** düğmesine tıklayın ve çıkarttığınız klasörü seçin.
@@ -31,8 +31,8 @@ Bu klasördeki **`zemberek-chrome-extension-v0.2.15.zip`** paketi, Zemberek'in R
 3. **Yan Panel (Google Docs / PDF / Uzun Metinler) ve Sağ Tık "Yan Panelde İncele":**
    - Herhangi bir sayfada metin seçip sağ tıklayarak **Zemberek Türkçe Asistan → Yan Panelde İncele** seçeneğine tıkladığınızda Yan Panel otomatik açılır, metin aktarılır ve hem **Denetle** hem **Çözümle** sonuçları listelenir.
    - Yan panelde birincil satırdaki **Düzelt**, **Deasciify**, **çğ**, **Kopyala** ve **Temizle** düğmelerini veya altındaki **Gelişmiş** satırından **Denetle** ve **Çözümle** (cümle içi biçimbilimsel çözümleme + belirsizlik giderme) özelliklerini test edin.
-4. **Eklenti Ayarları (`Options` — %100 Yerel Depolama):**
-   - Popup sağ üstündeki veya Yan Panel **Gelişmiş** satırı sağındaki **⚙️ Ayarlar** simgesinden **Denetlenecek Alan Kapsamı**, **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması, Chrome alt çizgi gizleme, **Duraklatılan Siteler** ve yalnızca kendi cihazınızda (`chrome.storage.local`) tutulan **Özel Sözlük** kelime yönetimi seçeneklerine ulaşabilirsiniz.
+4. **Eklenti Ayarları (`Options` — Türkçe/İngilizce Dil Seçimi ve %100 Yerel Depolama):**
+   - Popup sağ üstündeki veya Yan Panel **Gelişmiş** satırı sağındaki **⚙️ Ayarlar** simgesinden **Arayüz Dili** (`Otomatik (Tarayıcı Dili)` / `Türkçe` / `English`), **Denetlenecek Alan Kapsamı**, **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması, Chrome alt çizgi gizleme, **Devre Dışı Siteler** ve yalnızca kendi cihazınızda (`chrome.storage.local`) tutulan **Özel Sözlük** kelime yönetimi seçeneklerine ulaşabilirsiniz.
 5. **Uygunsuz / Argo Öneri Koruması ve Ayırıcı İşaret Sadakati (`v0.2.9`):**
    - **`RootAttribute::Vulgar` Öneri Filtresi:** Yazım önerilerinde, ASCII tamamlamada (**Deasciify**, ör. `sikildi → sıkıldı`, `tasak → taslak`) ve bağlamsal düzeltmede (**Düzelt**) argo/küfürlü sözcükler hiçbir zaman öneri olarak üretilmez; buna karşılık kullanıcının bilerek ve doğru harflerle yazdığı kelimeler gereksiz yere hatalı işaretlenmez.
    - **Çözümle Kipinde Türkçe Harf Sadakati:** Yan Panel **Çözümle** işlevi metni önce katı Türkçe ortografiyle çözümler ve yalnızca bilinmeyen kelimelerde günlük/konuşma dili eklerine başvurur (`ignore_diacritics = false`); böylece açıkça yazılmış `ı/i`, `o/ö`, `u/ü` harfleri (ör. `elmanın suyunu sık.`) başka köklere kaymaz.

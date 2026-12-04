@@ -37,6 +37,8 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
             !document.getElementById("circumflex-select") &&
             !document.getElementById("dict-word-input"),
           hasRemovedStats: !document.getElementById("worker-stats") && !document.body.textContent.includes("MiB"),
+          htmlLang: document.documentElement.lang,
+          scratchLang: document.getElementById("scratch-input")?.lang,
           normText: normBtn.textContent.trim(),
           deascText: deascBtn.textContent.trim(),
           copyHasSvg: !!copyBtn.querySelector("svg"),
@@ -51,7 +53,9 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   }, 10000);
   assert.equal(popupUiCheck.hasRemovedControls, true);
   assert.equal(popupUiCheck.hasRemovedStats, true);
-  assert.equal(popupUiCheck.normText, "Düzelt");
+  assert.equal(popupUiCheck.scratchLang, "tr");
+  assert.ok(popupUiCheck.htmlLang === "en" || popupUiCheck.htmlLang === "tr");
+  assert.equal(popupUiCheck.normText, popupUiCheck.htmlLang === "en" ? "Correct" : "Düzelt");
   assert.equal(popupUiCheck.deascText, "Deasciify");
   assert.equal(popupUiCheck.copyHasSvg, true);
   assert.equal(popupUiCheck.spHasSvg, true);
@@ -184,6 +188,7 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
       optSession,
       `(() => {
         const p = document.getElementById("opt-profile");
+        const ul = document.getElementById("opt-ui-lang");
         const fs = document.getElementById("opt-field-scope");
         const c = document.getElementById("opt-circumflex");
         const ig = document.getElementById("opt-ignore-non-tr");
@@ -193,10 +198,11 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
         const domIn = document.getElementById("domain-input");
         const domBtn = document.getElementById("btn-add-domain");
         const chips = document.getElementById("dict-chips");
-        if (!fs || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
+        if (!ul || !fs || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
         if (!chips.textContent.includes("Gökbörü")) return null;
         return {
           hasRemovedProfileSelect: !p,
+          uiLanguage: ul.value,
           fieldScope: fs.value,
           ignoreNonTr: ig.checked,
           suppressNative: sup.checked,
@@ -208,12 +214,79 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
     );
   }, 10000);
   assert.equal(optionsLoaded.hasRemovedProfileSelect, true);
+  assert.equal(optionsLoaded.uiLanguage, "auto");
   assert.equal(optionsLoaded.fieldScope, "prose");
   assert.equal(optionsLoaded.ignoreNonTr, true);
   assert.equal(optionsLoaded.suppressNative, true);
   assert.equal(optionsLoaded.hasRemovedContextTakeover, true);
   assert.equal(optionsLoaded.hasCustomWordChip, true);
   assert.equal(optionsLoaded.customDictWithoutYoksay, true);
+
+  // Verify live English <-> Turkish UI language switching across Options, Popup, and Hover Card
+  await evalInSession(
+    cdp,
+    optSession,
+    `(() => {
+      const sel = document.getElementById("opt-ui-lang");
+      sel.value = "en";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`
+  );
+  const enUiState = await waitForCondition(async () => {
+    const popupEn = await evalInSession(
+      cdp,
+      popupSession,
+      `(() => ({
+        lang: document.documentElement.lang,
+        norm: document.getElementById("btn-normalize")?.textContent.trim(),
+      }))()`
+    );
+    const optEn = await evalInSession(
+      cdp,
+      optSession,
+      `(() => ({
+        lang: document.documentElement.lang,
+        heading: document.querySelector("h1 span")?.textContent.trim(),
+      }))()`
+    );
+    if (popupEn.lang !== "en" || optEn.lang !== "en") return null;
+    return { popupEn, optEn };
+  }, 8000);
+  assert.equal(enUiState.popupEn.norm, "Correct");
+  assert.equal(enUiState.optEn.heading, "Zemberek Extension Settings");
+
+  // Switch UI language to Turkish ("tr") via Options dropdown and verify live propagation
+  await evalInSession(
+    cdp,
+    optSession,
+    `(() => {
+      const sel = document.getElementById("opt-ui-lang");
+      sel.value = "tr";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`
+  );
+  const trUiState = await waitForCondition(async () => {
+    const popupTr = await evalInSession(
+      cdp,
+      popupSession,
+      `(() => ({
+        lang: document.documentElement.lang,
+        norm: document.getElementById("btn-normalize")?.textContent.trim(),
+      }))()`
+    );
+    const optTr = await evalInSession(
+      cdp,
+      optSession,
+      `(() => ({
+        lang: document.documentElement.lang,
+        heading: document.querySelector("h1 span")?.textContent.trim(),
+      }))()`
+    );
+    if (popupTr.lang !== "tr" || optTr.lang !== "tr") return null;
+    return { popupTr, optTr };
+  }, 8000);
+  assert.equal(trUiState.popupTr.norm, "Düzelt");
+  assert.equal(trUiState.optTr.heading, "Zemberek Eklenti Ayarları");
 
   await evalInSession(
     cdp,
@@ -550,6 +623,32 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.ok(abuseGuardChecks.selectedMorphStatus.includes("Seçim:"));
   assert.equal(abuseGuardChecks.chunkedNormOk, true);
   assert.ok(abuseGuardChecks.normOversizeStatus.includes("100.000"));
+
+  // Verify Side Panel live re-render when switching uiLanguage to English ("en")
+  await evalInSession(
+    cdp,
+    optSession,
+    `chrome.runtime.sendMessage({ type: "UPDATE_SETTINGS", settings: { uiLanguage: "en" } })`
+  );
+  const spEnglishState = await waitForCondition(async () => {
+    return evalInSession(
+      cdp,
+      spSession,
+      `(() => {
+        if (document.documentElement.lang !== "en") return null;
+        return {
+          normBtn: document.getElementById("sp-btn-normalize")?.textContent.trim(),
+          analyzeBtn: document.getElementById("sp-btn-morph")?.textContent.trim(),
+          issuesHeading: document.querySelectorAll(".panel-card h2")[0]?.textContent.trim(),
+          idleMsg: document.getElementById("sp-issues")?.textContent.trim(),
+        };
+      })()`
+    );
+  }, 8000);
+  assert.equal(spEnglishState.normBtn, "Correct");
+  assert.equal(spEnglishState.analyzeBtn, "Analyze");
+  assert.equal(spEnglishState.issuesHeading, "Suggestions");
+  assert.equal(spEnglishState.idleMsg, "No check has been run yet.");
 
   // 4. 10 Concurrent Tabs + Singleton Offscreen Worker + BFCache + < 1.5 ms Warm Port IPC RTT
   const extraTabTargets = [];
