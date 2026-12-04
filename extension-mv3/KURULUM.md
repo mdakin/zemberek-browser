@@ -1,13 +1,13 @@
-# Zemberek Türkçe Asistan (Chrome MV3 v0.2.11) — Kurulum, Test ve Davranış Rehberi
+# Zemberek Türkçe Asistan (Chrome MV3 v0.2.15) — Kurulum, Test ve Davranış Rehberi
 
-Bu klasördeki **`zemberek-chrome-extension-v0.2.11.zip`** paketi, Zemberek'in Rust + WebAssembly motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı** çalıştıran eklentinin kurulabilir sürümüdür.
+Bu klasördeki **`zemberek-chrome-extension-v0.2.15.zip`** paketi, Zemberek'in Rust + WebAssembly **Studio** motorunu (Morfoloji, Bağlamsal Normalizer, Lattice Deasciifier, Sözdizimsel Belirsizlik Giderici ve Yazım Denetleyicisi) doğrudan Chrome içinde **%100 çevrimdışı ve %100 yerel depolamayla (`chrome.storage.local`)** çalıştıran eklentinin kurulabilir sürümüdür.
 
 ---
 
 ## 1. Hızlı Kurulum (1 Dakika — Windows / macOS / Linux)
 
-1. **`zemberek-chrome-extension-v0.2.11.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.11` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
-   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.11.zip -d zemberek-chrome-extension`
+1. **`zemberek-chrome-extension-v0.2.15.zip`** dosyasını bilgisayarınıza indirin ve bir klasöre çıkartın (ör. masaüstünde veya İndirilenler'de `zemberek-chrome-extension-v0.2.15` klasörü oluşacak şekilde; klasörün içinde doğrudan `manifest.json` görünmelidir).
+   - *Linux / macOS terminal için:* `unzip zemberek-chrome-extension-v0.2.15.zip -d zemberek-chrome-extension`
 2. Google Chrome adres çubuğuna **`chrome://extensions`** yazıp Enter'a basın.
 3. Sağ üst köşedeki **Geliştirici modu (Developer mode)** anahtarını **AÇIK** konuma getirin.
 4. Sol üstte beliren **Paketlenmemiş öğe yükle (Load unpacked)** düğmesine tıklayın ve çıkarttığınız klasörü seçin.
@@ -26,18 +26,19 @@ Bu klasördeki **`zemberek-chrome-extension-v0.2.11.zip`** paketi, Zemberek'in R
      - **Mavi dalgalı çizgi (`clitic`):** Ayrı/bitişik ek ve bağlaç hatası (`bende → ben de`, `olurmu → olur mu`, `birşey → bir şey`)
      - **Mor dalgalı çizgi (`deasc`):** Eksik Türkçe karakter veya günlük ağız (`Yarin → Yarın`, `kutuphaneye → kütüphaneye`, `gidicem → gideceğim`)
    - Altı çizili kelimenin üzerine tıklayarak (veya gelerek) öneri kartından tek tıkla düzeltin; **`Ctrl+Z` / `Cmd+Z`** ile geri almanın korunduğunu doğrulayın.
-2. **Araç Çubuğu Açılır Penceresi (Popup):**
-   - Araç çubuğundaki Zemberek sarmal simgesine tıklayın: sadeleştirilmiş hızlı metin alanında **Düzelt**, **Deasciify**, **Kopyala** ve **Temizle** düğmelerini, sayfa içi denetim anahtarını ve sağ alttaki **Yan Panelde Aç** simgesini deneyin.
-3. **Yan Panel (Google Docs / PDF / Uzun Metinler):**
-   - Yan panelde birincil satırdaki **Düzelt**, **Deasciify**, **Kopyala** ve **Temizle** düğmelerini veya altındaki **Gelişmiş** satırından **Denetle** ve **Çözümle** (cümle içi biçimbilimsel çözümleme + belirsizlik giderme) özelliklerini test edin.
-4. **Eklenti Ayarları (`Options`):**
-   - Popup sağ üstündeki veya Yan Panel **Gelişmiş** satırı sağındaki **⚙️ Ayarlar** simgesinden **Motor Modu** (`Studio` / `Core Lite`), **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması, Chrome alt çizgi gizleme ve **Özel Sözlük** kelime yönetimi seçeneklerine ulaşabilirsiniz.
+2. **Araç Çubuğu Açılır Penceresi (Popup) ve Türkçe Karakter Çubuğu (`çğ`):**
+   - Araç çubuğundaki Zemberek sarmal simgesine tıklayın: hızlı metin alanında **Düzelt**, **Deasciify**, **çğ** (açılıp kapanabilen `ç ğ ı ö ş ü` / `⇧` ile `Ç Ğ İ Ö Ş Ü` hızlı ekleme çubuğu), **Kopyala** ve **Temizle** düğmelerini, sayfa içi denetim + **Bu sitede aktif** anahtarlarını ve sağ alttaki **Yan Panelde Aç** simgesini deneyin.
+3. **Yan Panel (Google Docs / PDF / Uzun Metinler) ve Sağ Tık "Yan Panelde İncele":**
+   - Herhangi bir sayfada metin seçip sağ tıklayarak **Zemberek Türkçe Asistan → Yan Panelde İncele** seçeneğine tıkladığınızda Yan Panel otomatik açılır, metin aktarılır ve hem **Denetle** hem **Çözümle** sonuçları listelenir.
+   - Yan panelde birincil satırdaki **Düzelt**, **Deasciify**, **çğ**, **Kopyala** ve **Temizle** düğmelerini veya altındaki **Gelişmiş** satırından **Denetle** ve **Çözümle** (cümle içi biçimbilimsel çözümleme + belirsizlik giderme) özelliklerini test edin.
+4. **Eklenti Ayarları (`Options` — %100 Yerel Depolama):**
+   - Popup sağ üstündeki veya Yan Panel **Gelişmiş** satırı sağındaki **⚙️ Ayarlar** simgesinden **Denetlenecek Alan Kapsamı**, **Şapkalı Harf (`â/î/û`)** modu, yabancı dil koruması, Chrome alt çizgi gizleme, **Duraklatılan Siteler** ve yalnızca kendi cihazınızda (`chrome.storage.local`) tutulan **Özel Sözlük** kelime yönetimi seçeneklerine ulaşabilirsiniz.
 5. **Uygunsuz / Argo Öneri Koruması ve Ayırıcı İşaret Sadakati (`v0.2.9`):**
    - **`RootAttribute::Vulgar` Öneri Filtresi:** Yazım önerilerinde, ASCII tamamlamada (**Deasciify**, ör. `sikildi → sıkıldı`, `tasak → taslak`) ve bağlamsal düzeltmede (**Düzelt**) argo/küfürlü sözcükler hiçbir zaman öneri olarak üretilmez; buna karşılık kullanıcının bilerek ve doğru harflerle yazdığı kelimeler gereksiz yere hatalı işaretlenmez.
    - **Çözümle Kipinde Türkçe Harf Sadakati:** Yan Panel **Çözümle** işlevi metni önce katı Türkçe ortografiyle çözümler ve yalnızca bilinmeyen kelimelerde günlük/konuşma dili eklerine başvurur (`ignore_diacritics = false`); böylece açıkça yazılmış `ı/i`, `o/ö`, `u/ü` harfleri (ör. `elmanın suyunu sık.`) başka köklere kaymaz.
 6. **Uçtan Uca Rust + WebAssembly Hız ve Bellek İyileştirmeleri (`v0.2.10`):**
    - **%100 Java Zemberek Paritesiyle 1.6x–2.1x Daha Hızlı Denetim:** Morfoloji (`MorphScratch`), Viterbi belirsizlik giderici, bağlamsal normalizer (`NormScratch` + `SuffixChainFilter`), deasciifier ve Wasm önbellek katmanlarında yapılan sıfır-tahsisli (zero-allocation) iyileştirmelerle 20 kelimelik önbelleksiz paragraf denetimi **`0.50 ms`** seviyesine inmiş, geçici bellek tahsisleri **`%51`** azaltılmıştır.
-   - **Daha Düşük ve Sabit Bellek İzleri:** Paylaşımlı Wasm doğrusal belleği **Core Lite** modunda **`4.50 MiB`**, **Studio** modunda **`46.44 MiB`** (`-0.50 MiB`) düzeyindedir (`100.000` cümle boyunca **`0 byte`** bellek sızıntısı; sıkıştırılmış `.wasm` ikilisi **`339 KiB`**). İçerik Güvenlik Politikası da `object-src 'none'` ile sıkılaştırılmıştır.
+   - **Daha Düşük ve Sabit Bellek İzleri:** Paylaşımlı **Studio** Wasm doğrusal belleği **`46.44 MiB`** (`-0.50 MiB`) düzeyindedir (`100.000` cümle boyunca **`0 byte`** bellek sızıntısı; sıkıştırılmış `.wasm` ikilisi **`379 KiB`**). İçerik Güvenlik Politikası da `object-src 'none'` ile sıkılaştırılmıştır.
 7. **Büyük Metin, Seçim Odaklı Çözümleme ve Girdi Korumaları (`v0.2.11`):**
    - **Yan Panel, Açılır Pencere ve Sağ Tık Sınırları:** Yan Panel **Düzelt / Deasciify / Denetle** işlemleri `100.000` karaktere (~33 sayfa) kadar uzun belgeleri parçalı (chunked) olarak sıfır ek Wasm belleğiyle işler; **Çözümle** `10.000` karaktere (`1.500` sözcük, `300`'erli sayfalama) veya uzun taslak içinde **seçtiğiniz bölüme** uygulanır. Araç çubuğu Popup alanı `15.000`, sağ tık menüsü ise `50.000` karaktere kadar metinleri destekler.
    - **Devasa Metin Kutuları ve Bozuk Tekil Dizgeler:** Sayfa içindeki çok büyük metin/log kutularında (`contenteditable > 40.000`, ayna `<textarea> > 25.000` karakter) Zemberek paylaşımlı Wasm çalışanını yormamak için otomatik çekilir ve alanı Chrome'un yerleşik yazım denetimine bırakır; `96` karakteri aşan boşluksuz Base64/URL blokları ve geçersiz çok kelimeli özel sözlük girdileri güvenle elenir.
