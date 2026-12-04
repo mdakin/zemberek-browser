@@ -29,6 +29,10 @@
         line-height: 1.5;
       }
 
+      #sp-char-bar {
+        margin-top: -2px;
+      }
+
       button {
         padding: 0 12px;
         gap: 5px;
@@ -209,9 +213,12 @@
       placeholder="Metninizi buraya yazın veya yapıştırın…"
     ></textarea>
 
+    <div id="sp-char-bar" class="tr-char-bar" role="toolbar" aria-label="Türkçe harfler" hidden></div>
+
     <div class="actions-main">
       <button id="sp-btn-normalize" type="button">Düzelt</button>
       <button id="sp-btn-deasc" type="button">Deasciify</button>
+      <button id="sp-btn-toggle-chars" type="button" class="char-toggle-btn" aria-label="Türkçe harf çubuğunu göster veya gizle" aria-pressed="false" title="Türkçe Harfler (ç ğ ı ö ş ü)">çğ</button>
       <span class="copy-wrap">
         <button id="sp-btn-copy" type="button" class="icon-btn copy-btn" aria-label="Metni panoya kopyala" title="Kopyala">
           <svg class="icon-svg icon-copy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">

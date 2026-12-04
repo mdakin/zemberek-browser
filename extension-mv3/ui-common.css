@@ -204,6 +204,78 @@ button:disabled {
   color: var(--md-on-surface);
 }
 
+.char-toggle-btn {
+  padding: 0;
+  inline-size: 36px;
+  min-inline-size: 36px;
+  min-block-size: 34px;
+  border-color: var(--md-outline-variant);
+  color: var(--md-on-surface-variant);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  flex: none;
+}
+
+.char-toggle-btn:hover {
+  background: var(--md-hover-neutral);
+  color: var(--md-on-surface);
+}
+
+.char-toggle-btn[aria-pressed="true"] {
+  border-color: var(--md-primary);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.tr-char-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tr-char-bar[hidden] {
+  display: none !important;
+}
+
+.tr-char-key,
+.tr-char-shift {
+  min-block-size: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border-color: var(--md-outline-variant);
+  background: var(--md-surface-low);
+  color: var(--md-on-surface);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.tr-char-key {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.tr-char-shift {
+  inline-size: 32px;
+  min-inline-size: 32px;
+  flex: none;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+}
+
+.tr-char-key:hover,
+.tr-char-shift:hover {
+  background: var(--md-surface-container);
+  border-color: var(--md-outline);
+  color: var(--md-on-surface);
+}
+
+.tr-char-shift[aria-pressed="true"] {
+  border-color: var(--md-primary);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
 .icon-svg {
   pointer-events: none;
   flex: none;

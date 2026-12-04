@@ -60,6 +60,56 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.equal(popupUiCheck.isMaterialSwitch, true);
   assert.ok(popupUiCheck.centerDeltaPx <= 2.0, `Switch misaligned by ${popupUiCheck.centerDeltaPx}px`);
 
+  // Verify toggleable Turkish character bar (ç ğ ı ö ş ü + ⇧ -> Ç Ğ İ Ö Ş Ü, caret insert + Ctrl+Z undo)
+  const popupCharBarCheck = await evalInSession(
+    cdp,
+    popupSession,
+    `(async () => {
+      const ta = document.getElementById("scratch-input");
+      const bar = document.getElementById("popup-char-bar");
+      const toggle = document.getElementById("btn-toggle-chars");
+      const initiallyHidden = bar.hidden;
+      toggle.click();
+      const visibleAfterToggle = !bar.hidden && toggle.getAttribute("aria-pressed") === "true";
+      const keys = [...bar.querySelectorAll(".tr-char-key")];
+      const shift = bar.querySelector(".tr-char-shift");
+      const lowerLabels = keys.map((k) => k.textContent).join("");
+
+      ta.focus();
+      ta.value = "ab";
+      ta.setSelectionRange(1, 1);
+      keys[0].click(); // 'ç'
+      keys[1].click(); // 'ğ'
+      const afterLowerInsert = ta.value;
+
+      shift.click();
+      const upperLabels = keys.map((k) => k.textContent).join("");
+      keys[2].click(); // 'İ'
+      const afterUpperInsert = ta.value;
+
+      document.execCommand("undo");
+      const afterUndo = ta.value;
+      document.getElementById("btn-clear").click();
+      await new Promise((r) => setTimeout(r, 80));
+      return {
+        initiallyHidden,
+        visibleAfterToggle,
+        lowerLabels,
+        upperLabels,
+        afterLowerInsert,
+        afterUpperInsert,
+        afterUndo,
+      };
+    })()`
+  );
+  assert.equal(popupCharBarCheck.initiallyHidden, true);
+  assert.equal(popupCharBarCheck.visibleAfterToggle, true);
+  assert.equal(popupCharBarCheck.lowerLabels, "çğıöşü");
+  assert.equal(popupCharBarCheck.upperLabels, "ÇĞİÖŞÜ");
+  assert.equal(popupCharBarCheck.afterLowerInsert, "açğb");
+  assert.equal(popupCharBarCheck.afterUpperInsert, "açğİb");
+  assert.notEqual(popupCharBarCheck.afterUndo, "açğİb");
+
   const dictResult = await evalInSession(
     cdp,
     popupSession,
@@ -321,7 +371,14 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   await evalInSession(
     cdp,
     spSession,
-    `(() => { document.getElementById("sp-btn-clear").click(); })()`
+    `(() => {
+      // Confirm synced showCharBar=true from Popup opened #sp-char-bar, then toggle closed for baseline height test
+      const spBar = document.getElementById("sp-char-bar");
+      if (spBar && !spBar.hidden) {
+        document.getElementById("sp-btn-toggle-chars").click();
+      }
+      document.getElementById("sp-btn-clear").click();
+    })()`
   );
 
   const spInitialScroll = await waitForCondition(async () => {

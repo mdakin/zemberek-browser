@@ -150,3 +150,116 @@ export function renderChipList(
   });
   container.replaceChildren(...nodes);
 }
+
+const TR_CHAR_PAIRS: ReadonlyArray<readonly [lower: string, upper: string]> = [
+  ["ç", "Ç"],
+  ["ğ", "Ğ"],
+  ["ı", "İ"],
+  ["ö", "Ö"],
+  ["ş", "Ş"],
+  ["ü", "Ü"],
+];
+
+export interface TurkishCharBarController {
+  setVisible(visible: boolean): void;
+  isVisible(): boolean;
+}
+
+export function insertTextIntoTextarea(textarea: HTMLTextAreaElement, text: string): void {
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? start;
+  const maxLen = textarea.maxLength;
+  if (maxLen > 0 && textarea.value.length - (end - start) + text.length > maxLen) {
+    return;
+  }
+
+  textarea.focus({ preventScroll: true });
+  textarea.setSelectionRange(start, end);
+
+  const beforeVal = textarea.value;
+  let insertedByExec = false;
+  try {
+    insertedByExec = document.execCommand("insertText", false, text);
+  } catch {
+    insertedByExec = false;
+  }
+
+  if (!insertedByExec && textarea.value === beforeVal) {
+    textarea.setRangeText(text, start, end, "end");
+    textarea.dispatchEvent(
+      new InputEvent("input", { bubbles: true, inputType: "insertText", data: text })
+    );
+  }
+}
+
+export function initTurkishCharBar(options: {
+  barEl: HTMLElement;
+  toggleBtn: HTMLButtonElement;
+  textarea: HTMLTextAreaElement;
+  onVisibilityChange?: (visible: boolean) => void;
+}): TurkishCharBarController {
+  const { barEl, toggleBtn, textarea, onVisibilityChange } = options;
+  let shifted = false;
+
+  const keyButtons: HTMLButtonElement[] = TR_CHAR_PAIRS.map(([lower, upper], idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tr-char-key";
+    btn.dataset.trIdx = String(idx);
+    btn.textContent = lower;
+    btn.title = `${lower} / ${upper}`;
+    btn.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+    });
+    btn.addEventListener("click", (ev) => {
+      const useUpper = ev.shiftKey ? !shifted : shifted;
+      insertTextIntoTextarea(textarea, useUpper ? upper : lower);
+    });
+    return btn;
+  });
+
+  const shiftBtn = document.createElement("button");
+  shiftBtn.type = "button";
+  shiftBtn.className = "tr-char-shift";
+  shiftBtn.setAttribute("aria-label", "Büyük harf modu");
+  shiftBtn.setAttribute("aria-pressed", "false");
+  shiftBtn.title = "Büyük / küçük harf (Ç Ğ İ Ö Ş Ü)";
+  shiftBtn.textContent = "⇧";
+  shiftBtn.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+  });
+
+  const syncShiftLabels = (): void => {
+    shiftBtn.setAttribute("aria-pressed", String(shifted));
+    for (let i = 0; i < TR_CHAR_PAIRS.length; i++) {
+      keyButtons[i].textContent = shifted ? TR_CHAR_PAIRS[i][1] : TR_CHAR_PAIRS[i][0];
+    }
+  };
+
+  shiftBtn.addEventListener("click", () => {
+    shifted = !shifted;
+    syncShiftLabels();
+  });
+
+  barEl.replaceChildren(...keyButtons, shiftBtn);
+
+  const setVisible = (visible: boolean): void => {
+    barEl.hidden = !visible;
+    toggleBtn.setAttribute("aria-pressed", String(visible));
+  };
+
+  toggleBtn.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+  });
+
+  toggleBtn.addEventListener("click", () => {
+    const next = barEl.hidden;
+    setVisible(next);
+    onVisibilityChange?.(next);
+  });
+
+  return {
+    setVisible,
+    isVisible: () => !barEl.hidden,
+  };
+}

@@ -13,6 +13,7 @@ export interface ExtensionSettings {
   suppressNativeSpellcheck: boolean;
   fieldScope: FieldScope;
   disabledDomains: string[];
+  showCharBar: boolean;
 }
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   suppressNativeSpellcheck: true,
   fieldScope: "prose",
   disabledDomains: [],
+  showCharBar: false,
 };
 
 export const CHECK_PORT_NAME = "zmbk-check";
