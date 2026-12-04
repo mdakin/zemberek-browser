@@ -68,9 +68,12 @@ Nothing you type or select ever leaves your browser. All linguistic analysis run
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
 | Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `extension-mv3/dist/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-1-spellcheck.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-2-popup.png` |
-| Screenshot 3 [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-3-sidepanel.png` |
+| Screenshot 1 (TR) [REQUIRED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-1-spellcheck-tr.png` |
+| Screenshot 2 (TR) [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-2-popup-tr.png` |
+| Screenshot 3 (TR) [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-3-sidepanel-tr.png` |
+| Screenshot 1 (EN) [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-1-spellcheck-en.png` |
+| Screenshot 2 (EN) [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-2-popup-en.png` |
+| Screenshot 3 (EN) [RECOMMENDED] | 1280×800 | ✅ Ready | `assets/cws/cws-screenshot-3-sidepanel-en.png` |
 | Small Promo Tile [RECOMMENDED] | 440×280 | ✅ Ready | `assets/cws/cws-promo-small-440x280.png` |
 
 ## Permissions Justification
