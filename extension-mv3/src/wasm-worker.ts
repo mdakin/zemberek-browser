@@ -1,13 +1,15 @@
 import { formatLocaleNumber, resolveUiLanguage, t } from "./shared/i18n";
-import { isSentenceLikelyTurkish } from "./shared/language-gate";
+import { classifyTextOrthography, isSentenceLikelyTurkish } from "./shared/language-gate";
 import {
   DEFAULT_SETTINGS,
   LIMITS,
+  type AutoTypingMode,
   type ContentPortRequest,
   type ContentPortResponse,
   type ExtensionSettings,
 } from "./shared/protocol";
 import {
+  CHECK_FLAG_FORCE_LITE,
   ZemberekWasmClient,
   type CircumflexOption,
   type TokenDisambiguation,
@@ -152,7 +154,8 @@ function checkSingleChunkWithLanguageGate(
   client: ZemberekWasmClient,
   text: string,
   flags: number,
-  ignoreNonTurkish: boolean
+  ignoreNonTurkish: boolean,
+  strictForeignOnly: boolean = false
 ): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean } {
   // UTF-8 is at most 3 bytes per UTF-16 code unit; skip allocating a UTF-8 buffer when guaranteed <= capacity
   if (
@@ -174,7 +177,11 @@ function checkSingleChunkWithLanguageGate(
     return { issues: [], skippedNonTurkish: false };
   }
 
-  const turkishMask = sentences.map((s) => isSentenceLikelyTurkish(s.slice, client));
+  const turkishMask = sentences.map((s) =>
+    strictForeignOnly
+      ? classifyTextOrthography(s.slice) !== "non-tr"
+      : isSentenceLikelyTurkish(s.slice, client)
+  );
   const trCount = turkishMask.filter(Boolean).length;
 
   if (trCount === 0) {
@@ -204,14 +211,21 @@ function checkParagraphWithLanguageGate(
   client: ZemberekWasmClient,
   text: string,
   flags: number,
-  ignoreNonTurkish: boolean
+  ignoreNonTurkish: boolean,
+  strictForeignOnly: boolean = false
 ): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean } {
   // Guard size BEFORE splitting sentences or running per-sentence language gate so oversized
   // pastes fail fast (<0.1 ms) instead of blocking the shared singleton Worker across open tabs!
   assertWithinWorkerTextLimit(text);
   const chunks = splitIntoSafeWasmChunks(text);
   if (chunks.length === 1) {
-    return checkSingleChunkWithLanguageGate(client, text, flags, ignoreNonTurkish);
+    return checkSingleChunkWithLanguageGate(
+      client,
+      text,
+      flags,
+      ignoreNonTurkish,
+      strictForeignOnly
+    );
   }
 
   const merged: WasmSpanIssue[] = [];
@@ -220,7 +234,13 @@ function checkParagraphWithLanguageGate(
   let allSkippedNonTr = true;
 
   for (const chunk of chunks) {
-    const res = checkSingleChunkWithLanguageGate(client, chunk, flags, ignoreNonTurkish);
+    const res = checkSingleChunkWithLanguageGate(
+      client,
+      chunk,
+      flags,
+      ignoreNonTurkish,
+      strictForeignOnly
+    );
     if (!res.skippedNonTurkish) {
       allSkippedNonTr = false;
     }
@@ -276,20 +296,84 @@ async function ensureEngineLoaded(): Promise<ZemberekWasmClient> {
 
 function runCheckOperation(
   client: ZemberekWasmClient,
-  text: string
+  text: string,
+  strictForeignOnly: boolean = false
 ): { issues: WasmSpanIssue[]; skippedNonTurkish: boolean; elapsedMs: number } {
   const t0 = performance.now();
   const { issues, skippedNonTurkish } = checkParagraphWithLanguageGate(
     client,
     text,
     0,
-    settings.ignoreNonTurkish
+    settings.ignoreNonTurkish,
+    strictForeignOnly
   );
   return {
     issues,
     skippedNonTurkish,
     elapsedMs: Number((performance.now() - t0).toFixed(3)),
   };
+}
+
+function computeAutoTypeReplacement(
+  client: ZemberekWasmClient,
+  mode: AutoTypingMode,
+  sentencePrefix: string,
+  rawWord: string
+): string | null {
+  if (
+    mode === "off" ||
+    !rawWord ||
+    rawWord.length < 2 ||
+    rawWord.length > 48 ||
+    !sentencePrefix ||
+    sentencePrefix.length > 600 ||
+    !sentencePrefix.endsWith(rawWord)
+  ) {
+    return null;
+  }
+  if (settings.ignoreNonTurkish && classifyTextOrthography(sentencePrefix) === "non-tr") {
+    return null;
+  }
+
+  const wordStart = sentencePrefix.length - rawWord.length;
+
+  if (mode === "deasciify-and-typos") {
+    const issues = client.checkParagraph(sentencePrefix, 0);
+    const trailingIssue = issues.find(
+      (iss) => iss.utf16Start === wordStart && iss.utf16End === sentencePrefix.length
+    );
+    if (trailingIssue?.highConfidence && trailingIssue.replacement !== rawWord) {
+      return trailingIssue.replacement;
+    }
+  }
+
+  if (/[cgiosuCGIOSU]/.test(rawWord)) {
+    const deascPrefix = client.deasciify(sentencePrefix, settings.circumflexMode);
+    if (deascPrefix.length === sentencePrefix.length) {
+      const deascWord = deascPrefix.slice(wordStart);
+      if (deascWord !== rawWord) {
+        const toks = client.analyzeDisambiguate(deascWord);
+        if (
+          toks.length >= 1 &&
+          toks.every((tk) => tk.known) &&
+          client.checkParagraph(deascWord, CHECK_FLAG_FORCE_LITE).length === 0
+        ) {
+          return deascWord;
+        }
+        if (mode === "deasciify-and-typos") {
+          const deascIssues = client.checkParagraph(deascPrefix, 0);
+          const deascTrailing = deascIssues.find(
+            (iss) => iss.utf16Start === wordStart && iss.utf16End === deascPrefix.length
+          );
+          if (deascTrailing?.highConfidence && deascTrailing.replacement !== rawWord) {
+            return deascTrailing.replacement;
+          }
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 async function handlePortRequest(req: ContentPortRequest): Promise<ContentPortResponse> {
@@ -320,6 +404,18 @@ async function handlePortRequest(req: ContentPortRequest): Promise<ContentPortRe
         type: "NORMALIZE_RESULT",
         reqId: req.reqId,
         result: normalizeSafe(client, req.text),
+      };
+
+    case "AUTOTYPE_WORD":
+      return {
+        type: "AUTOTYPE_RESULT",
+        reqId: req.reqId,
+        replacement: computeAutoTypeReplacement(
+          client,
+          req.mode,
+          req.sentencePrefix,
+          req.rawWord
+        ),
       };
   }
 }
@@ -384,7 +480,11 @@ self.addEventListener("message", (event: MessageEvent) => {
           }
 
           case "CHECK_PARAGRAPH":
-            result = runCheckOperation(client, String(msg.text ?? ""));
+            result = runCheckOperation(
+              client,
+              String(msg.text ?? ""),
+              Boolean(msg.strictForeignOnly)
+            );
             break;
 
           case "ANALYZE":

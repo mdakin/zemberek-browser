@@ -4,7 +4,7 @@
   "default_locale": "tr",
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
-  "version": "0.2.17",
+  "version": "0.2.18",
   "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon-16.png",
@@ -28,6 +28,15 @@
   },
   "side_panel": {
     "default_path": "sidepanel.html"
+  },
+  "commands": {
+    "deasciify-active": {
+      "suggested_key": {
+        "default": "Alt+Shift+D",
+        "mac": "Alt+Shift+D"
+      },
+      "description": "__MSG_cmdDeasciifyDesc__"
+    }
   },
   "background": {
     "service_worker": "service-worker.js",

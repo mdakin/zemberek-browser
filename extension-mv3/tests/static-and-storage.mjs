@@ -28,7 +28,22 @@ export function verifyStaticMv3Compliance() {
       msgs.extDescription?.message?.length > 0 && msgs.extDescription.message.length <= 132,
       `${locale} extDescription must be 1..132 chars`
     );
+    assert.ok(
+      msgs.cmdDeasciifyDesc?.message?.length > 0,
+      `${locale} cmdDeasciifyDesc must be non-empty`
+    );
   }
+
+  assert.equal(
+    manifest.commands?.["deasciify-active"]?.suggested_key?.default,
+    "Alt+Shift+D",
+    "manifest.commands['deasciify-active'] must suggest Alt+Shift+D"
+  );
+  assert.equal(
+    manifest.commands?.["deasciify-active"]?.description,
+    "__MSG_cmdDeasciifyDesc__",
+    "manifest.commands['deasciify-active'] must localize description"
+  );
 
   for (const size of [16, 32, 48, 128]) {
     const iconRel = manifest.icons[String(size)];
@@ -175,6 +190,7 @@ export async function verifyChunkedStorageLogic() {
   );
   const savedSettings = await storageMod.saveSettings({
     fieldScope: "all-inputs",
+    autoTypingMode: "deasciify",
     disabledDomains: manyDomains,
     showCharBar: true,
     uiLanguage: "en",
@@ -185,15 +201,18 @@ export async function verifyChunkedStorageLogic() {
     "disabledDomains must cap at 150 entries"
   );
   assert.equal(savedSettings.fieldScope, "all-inputs");
+  assert.equal(savedSettings.autoTypingMode, "deasciify");
   assert.equal(savedSettings.showCharBar, true);
   assert.equal(savedSettings.uiLanguage, "en");
 
   const sanitizedOnChange = storageMod.parseSettings({
     fieldScope: "invalid-scope",
+    autoTypingMode: "invalid-mode",
     disabledDomains: ["HTTPS://Example.COM/foo", "bad host name"],
     uiLanguage: "fr",
   });
   assert.equal(sanitizedOnChange.fieldScope, "prose");
+  assert.equal(sanitizedOnChange.autoTypingMode, "off");
   assert.deepEqual(sanitizedOnChange.disabledDomains, ["example.com"]);
   assert.equal(sanitizedOnChange.uiLanguage, "auto");
 

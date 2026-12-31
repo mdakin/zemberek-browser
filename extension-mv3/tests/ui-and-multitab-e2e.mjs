@@ -24,8 +24,9 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
         const spBtn = document.getElementById("btn-open-sidepanel");
         const setBtn = document.getElementById("btn-open-settings");
         const cb = document.getElementById("toggle-enabled");
+        const autoSel = document.getElementById("popup-auto-typing");
         const lbl = cb?.closest("label");
-        if (!normBtn || !deascBtn || !copyBtn || !spBtn || !setBtn || !cb || !lbl) return null;
+        if (!normBtn || !deascBtn || !copyBtn || !spBtn || !setBtn || !cb || !autoSel || !lbl) return null;
         const cbRect = cb.getBoundingClientRect();
         const lblRect = lbl.getBoundingClientRect();
         const centerDeltaPx = Math.abs((cbRect.top + cbRect.height / 2) - (lblRect.top + lblRect.height / 2));
@@ -39,6 +40,8 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
           hasRemovedStats: !document.getElementById("worker-stats") && !document.body.textContent.includes("MiB"),
           htmlLang: document.documentElement.lang,
           scratchLang: document.getElementById("scratch-input")?.lang,
+          popupAutoTyping: autoSel.value,
+          popupNoHorizontalOverflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
           normText: normBtn.textContent.trim(),
           deascText: deascBtn.textContent.trim(),
           copyHasSvg: !!copyBtn.querySelector("svg"),
@@ -54,6 +57,8 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.equal(popupUiCheck.hasRemovedControls, true);
   assert.equal(popupUiCheck.hasRemovedStats, true);
   assert.equal(popupUiCheck.scratchLang, "tr");
+  assert.equal(popupUiCheck.popupAutoTyping, "off");
+  assert.equal(popupUiCheck.popupNoHorizontalOverflow, true);
   assert.ok(popupUiCheck.htmlLang === "en" || popupUiCheck.htmlLang === "tr");
   assert.equal(popupUiCheck.normText, popupUiCheck.htmlLang === "en" ? "Correct" : "Düzelt");
   assert.equal(popupUiCheck.deascText, "Deasciify");
@@ -113,6 +118,43 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.equal(popupCharBarCheck.afterLowerInsert, "açğb");
   assert.equal(popupCharBarCheck.afterUpperInsert, "açğİb");
   assert.notEqual(popupCharBarCheck.afterUndo, "açğİb");
+
+  // Verify Popup Düzelt -> Geri Al (Undo) round-trip
+  const popupUndoCheck = await evalInSession(
+    cdp,
+    popupSession,
+    `(async () => {
+      const ta = document.getElementById("scratch-input");
+      const normBtn = document.getElementById("btn-normalize");
+      const undoBtn = document.getElementById("btn-undo");
+      const initiallyDisabled = undoBtn.disabled;
+      ta.value = "braya giderken otobüsü diil metroyu kulan";
+      normBtn.click();
+      while (normBtn.disabled) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const afterNorm = ta.value;
+      const enabledAfterNorm = !undoBtn.disabled;
+      undoBtn.click();
+      await new Promise((r) => setTimeout(r, 40));
+      const afterUndo = ta.value;
+      const disabledAfterUndo = undoBtn.disabled;
+      document.getElementById("btn-clear").click();
+      await new Promise((r) => setTimeout(r, 40));
+      return {
+        initiallyDisabled,
+        afterNorm,
+        enabledAfterNorm,
+        afterUndo,
+        disabledAfterUndo,
+      };
+    })()`
+  );
+  assert.equal(popupUndoCheck.initiallyDisabled, true);
+  assert.equal(popupUndoCheck.afterNorm, "buraya giderken otobüsü değil metroyu kullan");
+  assert.equal(popupUndoCheck.enabledAfterNorm, true);
+  assert.equal(popupUndoCheck.afterUndo, "braya giderken otobüsü diil metroyu kulan");
+  assert.equal(popupUndoCheck.disabledAfterUndo, true);
 
   const dictResult = await evalInSession(
     cdp,
@@ -190,6 +232,7 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
         const p = document.getElementById("opt-profile");
         const ul = document.getElementById("opt-ui-lang");
         const fs = document.getElementById("opt-field-scope");
+        const at = document.getElementById("opt-auto-typing");
         const c = document.getElementById("opt-circumflex");
         const ig = document.getElementById("opt-ignore-non-tr");
         const sup = document.getElementById("opt-suppress-native");
@@ -198,12 +241,13 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
         const domIn = document.getElementById("domain-input");
         const domBtn = document.getElementById("btn-add-domain");
         const chips = document.getElementById("dict-chips");
-        if (!ul || !fs || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
+        if (!ul || !fs || !at || !c || !ig || !sup || !dictIn || !dictBtn || !domIn || !domBtn || !chips) return null;
         if (!chips.textContent.includes("Gökbörü")) return null;
         return {
           hasRemovedProfileSelect: !p,
           uiLanguage: ul.value,
           fieldScope: fs.value,
+          autoTypingMode: at.value,
           ignoreNonTr: ig.checked,
           suppressNative: sup.checked,
           hasRemovedContextTakeover: !document.getElementById("opt-takeover-contextmenu"),
@@ -216,6 +260,7 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.equal(optionsLoaded.hasRemovedProfileSelect, true);
   assert.equal(optionsLoaded.uiLanguage, "auto");
   assert.equal(optionsLoaded.fieldScope, "prose");
+  assert.equal(optionsLoaded.autoTypingMode, "off");
   assert.equal(optionsLoaded.ignoreNonTr, true);
   assert.equal(optionsLoaded.suppressNative, true);
   assert.equal(optionsLoaded.hasRemovedContextTakeover, true);
@@ -511,9 +556,25 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
 
         ed.value = "Slm bugun geliyomusun? yarin 14te gorusuruz.";
         document.getElementById("sp-btn-normalize").click();
-        await new Promise((r) => setTimeout(r, 180));
+        while (document.getElementById("sp-btn-normalize").disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
         if (!ed.value.includes("Selam")) return null;
         const normVal = ed.value;
+        const undoEnabledAfterNorm = !document.getElementById("sp-btn-undo").disabled;
+        document.getElementById("sp-btn-undo").click();
+        while (document.getElementById("sp-btn-check").disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const restoredAfterUndo = ed.value;
+
+        // Verify Side Panel Denetle on a single-word ASCII Turkish typo never falsely skips as non-Turkish
+        ed.value = "braya";
+        document.getElementById("sp-btn-check").click();
+        while (document.getElementById("sp-btn-check").disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const singleWordIssueText = document.getElementById("sp-issues")?.textContent || "";
 
         ed.value = "Sürdürülebilirliklerimizden ve farkındalıklarımızdan bahsediyoruz.";
         document.getElementById("sp-btn-morph").click();
@@ -533,6 +594,9 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
           advancedSeparateRow,
           staleGuardPreservedText,
           normVal,
+          undoEnabledAfterNorm,
+          restoredAfterUndo,
+          singleWordIssueText,
           overflowPx,
           hasCopyAndClear,
         };
@@ -544,6 +608,12 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
   assert.equal(spResult.advancedSeparateRow, true);
   assert.equal(spResult.staleGuardPreservedText, true, "Stale Uygula button must re-check instead of splicing shifted text");
   assert.equal(spResult.normVal, "Selam bugün geliyor musun? Yarın 14'te görüşürüz.");
+  assert.equal(spResult.undoEnabledAfterNorm, true);
+  assert.equal(spResult.restoredAfterUndo, "Slm bugun geliyomusun? yarin 14te gorusuruz.");
+  assert.ok(
+    spResult.singleWordIssueText.includes("buraya"),
+    `Expected single-word Side Panel check to suggest 'buraya', got: ${spResult.singleWordIssueText}`
+  );
   assert.equal(spResult.hasCopyAndClear, true);
   assert.ok(spResult.overflowPx <= 0);
 
@@ -701,6 +771,508 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
       })()`
     );
     assert.equal(toastText, "Result copied to clipboard");
+
+    // Verify multi-line line breaks (\n, \n\n, trailing \n, and <div><br></div>) survive:
+    // (a) Popup Düzelt, (b) Side Panel Düzelt, (c) GET_ACTIVE_SELECTION_TEXT + APPLY_SELECTION_RESULT,
+    // and (d) Hover Card "Tümünü Düzelt" (fix-all) on multi-block contenteditable!
+    const popupMultiline = await evalInSession(
+      cdp,
+      popupSession,
+      `(async () => {
+        const ta = document.getElementById("scratch-input");
+        const normBtn = document.getElementById("btn-normalize");
+        ta.value = "merhaba nasilsin\\n\\nbugun kitablar hazir\\nyarin gorusuruz";
+        normBtn.click();
+        while (normBtn.disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const out = ta.value;
+        document.getElementById("btn-clear").click();
+        return out;
+      })()`
+    );
+    assert.equal(
+      popupMultiline,
+      "merhaba nasılsın\n\nbugün kitaplar hazır\nyarın görüşürüz",
+      "Popup Düzelt must preserve single and double line breaks"
+    );
+
+    const spMultiline = await evalInSession(
+      cdp,
+      spSession,
+      `(async () => {
+        const ed = document.getElementById("sp-editor");
+        const normBtn = document.getElementById("sp-btn-normalize");
+        ed.value = "merhaba nasilsin\\n\\nbugun kitablar hazir\\nyarin gorusuruz";
+        normBtn.click();
+        while (normBtn.disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const out = ed.value;
+        document.getElementById("sp-btn-clear").click();
+        return out;
+      })()`
+    );
+    assert.equal(
+      spMultiline,
+      "merhaba nasılsın\n\nbugün kitaplar hazır\nyarın görüşürüz",
+      "Side Panel Düzelt must preserve single and double line breaks"
+    );
+
+    // Test GET_ACTIVE_SELECTION_TEXT + APPLY_SELECTION_RESULT on <textarea> with blank line & trailing newline
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const ta = document.createElement("textarea");
+        ta.id = "zmbk-multiline-ta";
+        ta.style.cssText = "width:400px;height:120px;";
+        ta.value = "merhaba nasilsin\\n\\nbugun kitablar hazir\\nyarin gorusuruz";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.setSelectionRange(0, 39); // includes trailing '\\n' after line 3!
+      })()`
+    );
+    const domSelResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "GET_ACTIVE_SELECTION_TEXT" })`
+    );
+    assert.equal(
+      domSelResp?.text,
+      "merhaba nasilsin\n\nbugun kitablar hazir\n",
+      "GET_ACTIVE_SELECTION_TEXT must preserve internal blank lines and trailing newline"
+    );
+    const normSelResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "NORMALIZE", text: ${JSON.stringify(domSelResp.text)} }
+      })`
+    );
+    await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, {
+        type: "APPLY_SELECTION_RESULT",
+        original: ${JSON.stringify(domSelResp.text)},
+        result: ${JSON.stringify(normSelResp.result)}
+      })`
+    );
+    const taAfterSelNorm = await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const ta = document.getElementById("zmbk-multiline-ta");
+        const val = ta?.value ?? "";
+        ta?.remove();
+        return val;
+      })()`
+    );
+    assert.equal(
+      taAfterSelNorm,
+      "merhaba nasılsın\n\nbugün kitaplar hazır\nyarin gorusuruz",
+      "Right-click selection normalize must preserve blank line and trailing newline before unselected line"
+    );
+
+    // Test Hover Card "Tümünü Düzelt" (fix-all) on multi-div contenteditable with empty <div><br></div> blank line
+    const ceFixAllResult = await evalInSession(
+      cdp,
+      tab1Session,
+      `(async () => {
+        const ce = document.createElement("div");
+        ce.id = "zmbk-multiline-ce";
+        ce.contentEditable = "true";
+        ce.style.cssText = "width:420px;min-height:90px;border:1px solid #ccc;padding:8px;";
+        const d1 = document.createElement("div");
+        d1.textContent = "Merhaba nasilsin";
+        const dEmpty = document.createElement("div");
+        dEmpty.appendChild(document.createElement("br"));
+        const d2 = document.createElement("div");
+        d2.textContent = "Bugun kitablar cok guzel.";
+        ce.replaceChildren(d1, dEmpty, d2);
+        document.body.appendChild(ce);
+        ce.focus();
+        ce.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        const deadline = Date.now() + 5000;
+        while (Date.now() < deadline && Number(ce.getAttribute("data-zmbk-issue-count") || 0) < 3) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const r = new Range();
+        r.setStart(d1.firstChild, 8);
+        r.setEnd(d1.firstChild, 16);
+        const rect = r.getBoundingClientRect();
+        ce.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            button: 0,
+            clientX: rect.left + 4,
+            clientY: rect.top + 4,
+          })
+        );
+        const root = document.getElementById("zmbk-assistant-root")?.shadowRoot;
+        const fixAllBtn = root?.querySelector('[data-zmbk-action="fix-all"]');
+        fixAllBtn?.click();
+        const waitFix = Date.now() + 5000;
+        while (Date.now() < waitFix && !d2.textContent.includes("kitaplar")) {
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        const result = {
+          childCount: ce.children.length,
+          line1: ce.children[0]?.textContent,
+          emptyHasBr: !!ce.children[1]?.querySelector("br"),
+          line3: ce.children[2]?.textContent,
+          innerText: ce.innerText,
+        };
+        ce.remove();
+        return result;
+      })()`
+    );
+    assert.equal(ceFixAllResult.childCount, 3, "Fix All must preserve all 3 block <div> elements");
+    assert.equal(ceFixAllResult.line1, "Merhaba nasılsın");
+    assert.equal(ceFixAllResult.emptyHasBr, true, "Fix All must preserve empty <div><br></div> blank line");
+    assert.equal(ceFixAllResult.line3, "Bugün kitaplar çok güzel.");
+
+    // Test Alt+Shift+D shortcut in Popup and GET_DEASCIIFY_COMMAND_TARGET / APPLY_DEASCIIFY_COMMAND_RESULT in-page
+    const popupShortcutDeasc = await evalInSession(
+      cdp,
+      popupSession,
+      `(async () => {
+        const ta = document.getElementById("scratch-input");
+        const deascBtn = document.getElementById("btn-deasciify");
+        ta.value = "merhaba nasilsin\\nbugun gorusuruz";
+        ta.focus();
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "D",
+            code: "KeyD",
+            altKey: true,
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        await new Promise((r) => setTimeout(r, 20));
+        while (deascBtn.disabled) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const out = ta.value;
+        document.getElementById("btn-clear").click();
+        return out;
+      })()`
+    );
+    assert.equal(popupShortcutDeasc, "merhaba nasılsın\nbugün görüşürüz");
+
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const ta = document.createElement("textarea");
+        ta.id = "zmbk-cmd-ta";
+        ta.style.cssText = "width:400px;height:100px;";
+        ta.value = "bugun toplanti var\\nyarin gorusuruz";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.setSelectionRange(5, 5);
+      })()`
+    );
+    const cmdTargetResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "GET_DEASCIIFY_COMMAND_TARGET" })`
+    );
+    assert.equal(cmdTargetResp?.ok, true);
+    assert.equal(cmdTargetResp?.targetKind, "textcontrol-full");
+    const cmdDeascResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.runtime.sendMessage({
+        type: "PROXY_OFFSCREEN",
+        payload: { type: "DEASCIIFY", text: ${JSON.stringify(cmdTargetResp.text)}, circumflexMode: "disambiguation" }
+      })`
+    );
+    const cmdApplyResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, {
+        type: "APPLY_DEASCIIFY_COMMAND_RESULT",
+        targetKind: ${JSON.stringify(cmdTargetResp.targetKind)},
+        original: ${JSON.stringify(cmdTargetResp.text)},
+        result: ${JSON.stringify(cmdDeascResp.result)}
+      })`
+    );
+    assert.equal(cmdApplyResp?.outcome, "replaced");
+    const cmdTaAfter = await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const ta = document.getElementById("zmbk-cmd-ta");
+        const res = { value: ta?.value ?? "", caret: ta?.selectionEnd ?? -1 };
+        ta?.remove();
+        return res;
+      })()`
+    );
+    assert.equal(cmdTaAfter.value, "bugün toplantı var\nyarın görüşürüz");
+    assert.equal(cmdTaAfter.caret, 5, "Alt+Shift+D full-field deasciify must preserve caret position");
+
+    // Test opt-in Live Auto-Typing ("deasciify" & "deasciify-and-typos") toggled directly from Popup dropdown!
+    await evalInSession(
+      cdp,
+      popupSession,
+      `(() => {
+        const sel = document.getElementById("popup-auto-typing");
+        sel.value = "deasciify";
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`
+    );
+    await waitForCondition(async () => {
+      return evalInSession(
+        cdp,
+        optSession,
+        `document.getElementById("opt-auto-typing")?.value === "deasciify"`
+      );
+    }, 5000);
+    await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "RECHECK_ALL_EDITORS" })`
+    );
+
+    const liveDeascChecks = await evalInSession(
+      cdp,
+      tab1Session,
+      `(async () => {
+        const waitVal = async (getFn, expected, ms = 1800) => {
+          const deadline = Date.now() + ms;
+          while (Date.now() < deadline) {
+            if (getFn() === expected) return getFn();
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          return getFn();
+        };
+        const typeAppend = (ta, chunk) => {
+          ta.focus();
+          ta.value += chunk;
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+          ta.dispatchEvent(
+            new InputEvent("input", {
+              bubbles: true,
+              inputType: "insertText",
+              data: chunk.slice(-1),
+            })
+          );
+        };
+
+        const ta = document.createElement("textarea");
+        ta.style.cssText = "width:420px;height:100px;";
+        document.body.appendChild(ta);
+
+        // 1. Contextual Deasciify on Space & period, plus slang preservation ("geliyom")
+        ta.value = "";
+        typeAppend(ta, "elmanin ");
+        const afterElmanin = await waitVal(() => ta.value, "elmanın ");
+        const caretAfterElmanin = ta.selectionEnd;
+        typeAppend(ta, "suyunu ");
+        await new Promise((r) => setTimeout(r, 80));
+        typeAppend(ta, "sik.");
+        const afterSikPeriod = await waitVal(() => ta.value, "elmanın suyunu sık.");
+
+        ta.value = "yarin ";
+        ta.setSelectionRange(6, 6);
+        ta.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: " " }));
+        await waitVal(() => ta.value, "yarın ");
+        typeAppend(ta, "geliyom ");
+        await new Promise((r) => setTimeout(r, 120));
+        const slangStayedUntouched = ta.value;
+
+        // 2. Bilingual English homograph ("Once ") & English sentence guard
+        ta.value = "";
+        typeAppend(ta, "Once ");
+        await new Promise((r) => setTimeout(r, 120));
+        const englishOnceGuard = ta.value;
+
+        ta.value = "";
+        typeAppend(ta, "Please check the test ");
+        await new Promise((r) => setTimeout(r, 120));
+        const englishSentenceGuard = ta.value;
+
+        // 3. Rejection Memory Path 1: immediate Backspace reverts to ASCII keeping boundary space & blacklists word
+        ta.value = "";
+        typeAppend(ta, "gorusuruz ");
+        const autoConvertedGorusuruz = await waitVal(() => ta.value, "görüşürüz ");
+        const bsEv = new KeyboardEvent("keydown", {
+          key: "Backspace",
+          bubbles: true,
+          cancelable: true,
+        });
+        ta.dispatchEvent(bsEv);
+        const bsPrevented = bsEv.defaultPrevented;
+        const afterBackspace = ta.value;
+        const caretAfterBackspace = ta.selectionEnd;
+        await new Promise((r) => setTimeout(r, 160));
+        const issuesAfterBackspace = Number(ta.getAttribute("data-zmbk-issue-count") || 0);
+        typeAppend(ta, "gorusuruz ");
+        await new Promise((r) => setTimeout(r, 130));
+        const afterSecondGorusuruz = ta.value;
+
+        // 4. Rejection Memory Path 2: Ctrl+Z (historyUndo) blacklists word
+        ta.value = "";
+        typeAppend(ta, "kutuphane ");
+        await waitVal(() => ta.value, "kütüphane ");
+        ta.value = "kutuphane ";
+        ta.setSelectionRange(10, 10);
+        ta.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "historyUndo" }));
+        ta.value = "";
+        typeAppend(ta, "kutuphane ");
+        await new Promise((r) => setTimeout(r, 130));
+        const afterUndoRetype = ta.value;
+
+        // 5. Rejection Memory Path 3: manual edit-back blacklists word
+        ta.value = "";
+        typeAppend(ta, "ogrenci ");
+        await waitVal(() => ta.value, "öğrenci ");
+        ta.value = "ogrenci";
+        ta.setSelectionRange(7, 7);
+        ta.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "i" }));
+        typeAppend(ta, " ");
+        await new Promise((r) => setTimeout(r, 130));
+        const afterManualEditBack = ta.value;
+
+        ta.remove();
+
+        // 6. contenteditable with Blink trailing &nbsp; (\\u00A0) + Backspace revert
+        const ce = document.createElement("div");
+        ce.contentEditable = "true";
+        ce.style.cssText = "width:420px;min-height:80px;border:1px solid #ccc;padding:8px;";
+        document.body.appendChild(ce);
+        ce.focus();
+        ce.textContent = "bugun\\u00A0";
+        const sel = window.getSelection();
+        const r = document.createRange();
+        r.setStart(ce.firstChild, 6);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+        ce.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: " " }));
+        const ceConverted = await waitVal(
+          () => (ce.textContent || "").replace(/\\u00A0/g, " "),
+          "bugün "
+        );
+        ce.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true })
+        );
+        const ceAfterBackspace = (ce.textContent || "").replace(/\\u00A0/g, " ");
+        ce.remove();
+
+        return {
+          afterElmanin,
+          caretAfterElmanin,
+          afterSikPeriod,
+          slangStayedUntouched,
+          englishOnceGuard,
+          englishSentenceGuard,
+          autoConvertedGorusuruz,
+          bsPrevented,
+          afterBackspace,
+          caretAfterBackspace,
+          issuesAfterBackspace,
+          afterSecondGorusuruz,
+          afterUndoRetype,
+          afterManualEditBack,
+          ceConverted,
+          ceAfterBackspace,
+        };
+      })()`
+    );
+
+    assert.equal(liveDeascChecks.afterElmanin, "elmanın ");
+    assert.equal(liveDeascChecks.caretAfterElmanin, 8);
+    assert.equal(liveDeascChecks.afterSikPeriod, "elmanın suyunu sık.");
+    assert.equal(liveDeascChecks.slangStayedUntouched, "yarın geliyom ");
+    assert.equal(liveDeascChecks.englishOnceGuard, "Once ");
+    assert.equal(liveDeascChecks.englishSentenceGuard, "Please check the test ");
+    assert.equal(liveDeascChecks.autoConvertedGorusuruz, "görüşürüz ");
+    assert.equal(liveDeascChecks.bsPrevented, true);
+    assert.equal(liveDeascChecks.afterBackspace, "gorusuruz ");
+    assert.equal(liveDeascChecks.caretAfterBackspace, 10);
+    assert.equal(liveDeascChecks.issuesAfterBackspace, 0);
+    assert.equal(liveDeascChecks.afterSecondGorusuruz, "gorusuruz gorusuruz ");
+    assert.equal(liveDeascChecks.afterUndoRetype, "kutuphane ");
+    assert.equal(liveDeascChecks.afterManualEditBack, "ogrenci ");
+    assert.equal(liveDeascChecks.ceConverted, "bugün ");
+    assert.equal(liveDeascChecks.ceAfterBackspace, "bugun ");
+
+    // Test "deasciify-and-typos" mode: fixes high-confidence OOV/TDK typos, skips contextual clitics
+    await evalInSession(
+      cdp,
+      optSession,
+      `(async () => {
+        await chrome.runtime.sendMessage({
+          type: "UPDATE_SETTINGS",
+          settings: { autoTypingMode: "deasciify-and-typos" },
+        });
+        await chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "RECHECK_ALL_EDITORS" });
+      })()`
+    );
+
+    const liveTypoChecks = await evalInSession(
+      cdp,
+      tab1Session,
+      `(async () => {
+        const waitVal = async (getFn, expected, ms = 1800) => {
+          const deadline = Date.now() + ms;
+          while (Date.now() < deadline) {
+            if (getFn() === expected) return getFn();
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          return getFn();
+        };
+        const typeAppend = (ta, chunk) => {
+          ta.focus();
+          ta.value += chunk;
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+          ta.dispatchEvent(
+            new InputEvent("input", {
+              bubbles: true,
+              inputType: "insertText",
+              data: chunk.slice(-1),
+            })
+          );
+        };
+
+        const ta = document.createElement("textarea");
+        ta.style.cssText = "width:420px;height:100px;";
+        document.body.appendChild(ta);
+
+        typeAppend(ta, "konrol ");
+        const afterKonrol = await waitVal(() => ta.value, "kontrol ");
+        typeAppend(ta, "yalnis ");
+        const afterYalnis = await waitVal(() => ta.value, "kontrol yanlış ");
+        typeAppend(ta, "bende ");
+        await new Promise((r) => setTimeout(r, 130));
+        const afterContextualBende = ta.value;
+
+        ta.remove();
+        return { afterKonrol, afterYalnis, afterContextualBende };
+      })()`
+    );
+    assert.equal(liveTypoChecks.afterKonrol, "kontrol ");
+    assert.equal(liveTypoChecks.afterYalnis, "kontrol yanlış ");
+    assert.equal(liveTypoChecks.afterContextualBende, "kontrol yanlış bende ");
+
+    // Restore default autoTypingMode: "off" before multi-tab stress suite
+    await evalInSession(
+      cdp,
+      optSession,
+      `(async () => {
+        await chrome.runtime.sendMessage({
+          type: "UPDATE_SETTINGS",
+          settings: { autoTypingMode: "off" },
+        });
+        await chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "RECHECK_ALL_EDITORS" });
+      })()`
+    );
   }
 
   // 4. 10 Concurrent Tabs + Singleton Offscreen Worker + BFCache + < 1.5 ms Warm Port IPC RTT

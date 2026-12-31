@@ -9,6 +9,7 @@ export interface WasmSpanIssue {
   utf8Start: number;
   utf8End: number;
   category: IssueCategory;
+  highConfidence?: boolean;
   replacement: string;
   suggestions: string[];
 }
@@ -88,6 +89,7 @@ export function decodeBinaryIssues(
     const utf8End = view.getUint32(cursor + 12, true);
     const kindCode = view.getUint8(cursor + 16);
     const sugCount = view.getUint8(cursor + 17);
+    const issueFlags = view.getUint16(cursor + 18, true);
     cursor += 20;
 
     const suggestions: string[] = [];
@@ -107,6 +109,7 @@ export function decodeBinaryIssues(
         utf8Start,
         utf8End,
         category: decodeCategory(kindCode),
+        highConfidence: (issueFlags & 1) !== 0,
         replacement: suggestions[0],
         suggestions,
       });

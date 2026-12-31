@@ -1,6 +1,6 @@
 # Submitting `Zemberek Türkçe Asistan` (Rust/Wasm MV3) to the Chrome Web Store with Minimum Friction
 
-**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.17`, Manifest V3, `TR` + `EN` localized)  
+**Target Extension:** `Zemberek Türkçe Asistan` (`v0.2.18`, Manifest V3, `TR` + `EN` localized)  
 **Extension Directory:** `extension-mv3/`  
 **Build Output Directory (ZIP source):** `extension-mv3/dist/`
 
@@ -153,7 +153,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
 
 ### Step 5: Upload the ZIP & Fill Out the `Store Listing` Tab
 
-1. In https://chrome.google.com/webstore/devconsole, click **+ New Item** (top right) and upload `zemberek-cws-v0.2.17.zip` (or `zemberek-chrome-extension-v0.2.17.zip`).
+1. In https://chrome.google.com/webstore/devconsole, click **+ New Item** (top right) — or open your existing item → **Package** → **Upload new package** for updates — and upload `zemberek-cws-v0.2.18.zip`.
 2. Because `manifest.json` includes `_locales/tr/messages.json` (`default_locale: "tr"`) and `_locales/en/messages.json`, `Title` and `Summary` auto-populate for **both** `Turkish` and `English` in the Store Listing language switcher (and the extension UI automatically renders in English on the CWS reviewer's `en-US` browser, with a live `Auto / Türkçe / English` selector in Settings).
 3. Fill the **Store Listing** fields (plain text only — CWS strips Markdown):
    - **Detailed Description** *(copy-paste directly — stripped of implementation jargon per CWS best practices, includes user support contact)*:
@@ -163,7 +163,7 @@ Confirm `unzip -l` shows `manifest.json`, `service-worker.js`, `content-script.j
      TEMEL ÖZELLİKLER
      • Bağlama duyarlı Türkçe yazım denetimi ve tek tıkla düzeltme önerileri
      • Ayrı veya bitişik yazılan -de/-da, soru eki mi ve bağlaç hatalarını mavi dalgalı çizgiyle gösterme
-     • ASCII klavyeyle yazılmış Türkçe metinlerde ç, ğ, ı, İ, ö, ş, ü karakterlerini cümle bağlamına göre doğru tamamlama (Deasciifier)
+     • ASCII klavyeyle yazılmış Türkçe metinlerde ç, ğ, ı, İ, ö, ş, ü karakterlerini cümle bağlamına göre doğru tamamlama (Deasciifier), isteğe bağlı yazarken otomatik düzeltme ve Alt+Shift+D kısayolu
      • Yabancı dil (İngilizce, Almanca vb.) algılama koruması: Türkçe olmayan cümlelerde gereksiz düzeltme önermez ve tarayıcının kendi yazım denetimine bırakır
      • Tarayıcının çakışan alt çizgilerini otomatik gizleyerek temiz ve tek katmanlı görünüm sunma
      • Özel isim kesme işareti ve büyük/küçük harf uyumu denetimi

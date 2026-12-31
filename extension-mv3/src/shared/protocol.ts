@@ -5,12 +5,14 @@ import type {
 } from "../wasm/zemberek-client";
 
 export type FieldScope = "prose" | "all-inputs" | "manual";
+export type AutoTypingMode = "off" | "deasciify" | "deasciify-and-typos";
 export type UiLanguageOption = "auto" | "tr" | "en";
 export type ResolvedUiLanguage = "tr" | "en";
 
 export interface ExtensionSettings {
   enabled: boolean;
   circumflexMode: CircumflexOption;
+  autoTypingMode: AutoTypingMode;
   ignoreNonTurkish: boolean;
   suppressNativeSpellcheck: boolean;
   fieldScope: FieldScope;
@@ -22,6 +24,7 @@ export interface ExtensionSettings {
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
   circumflexMode: "disambiguation",
+  autoTypingMode: "off",
   ignoreNonTurkish: true,
   suppressNativeSpellcheck: true,
   fieldScope: "prose",
@@ -84,10 +87,19 @@ export interface PortNormalizeRequest {
   text: string;
 }
 
+export interface PortAutoTypeRequest {
+  type: "AUTOTYPE_WORD";
+  reqId: number;
+  mode: AutoTypingMode;
+  sentencePrefix: string;
+  rawWord: string;
+}
+
 export type ContentPortRequest =
   | PortCheckRequest
   | PortAnalyzeRequest
-  | PortNormalizeRequest;
+  | PortNormalizeRequest
+  | PortAutoTypeRequest;
 
 export interface PortCheckResponse {
   type: "CHECK_RESULT";
@@ -110,6 +122,12 @@ export interface PortNormalizeResponse {
   result: string;
 }
 
+export interface PortAutoTypeResponse {
+  type: "AUTOTYPE_RESULT";
+  reqId: number;
+  replacement: string | null;
+}
+
 export interface PortErrorResponse {
   type: "ERROR_RESULT";
   reqId: number;
@@ -120,6 +138,7 @@ export type ContentPortResponse =
   | PortCheckResponse
   | PortAnalyzeResponse
   | PortNormalizeResponse
+  | PortAutoTypeResponse
   | PortErrorResponse;
 
 export interface WorkerStats {

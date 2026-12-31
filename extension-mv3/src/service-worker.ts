@@ -186,6 +186,59 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   })().catch((err) => console.error("[Zemberek SW] storage bridge error:", err));
 });
 
+async function readSelectionPreservingLineBreaks(
+  info: chrome.contextMenus.OnClickData,
+  tab: chrome.tabs.Tab | undefined,
+  frameId: number
+): Promise<string> {
+  if (tab?.id !== undefined) {
+    const resp = await chrome.tabs
+      .sendMessage(tab.id, { type: "GET_ACTIVE_SELECTION_TEXT" }, { frameId })
+      .catch(() => null);
+    if (resp?.ok && typeof resp.text === "string" && resp.text.trim().length > 0) {
+      return resp.text;
+    }
+  }
+  return info.selectionText ?? "";
+}
+
+chrome.commands?.onCommand.addListener((command, cmdTab) => {
+  if (command !== "deasciify-active") return;
+  (async () => {
+    const tab =
+      cmdTab?.id !== undefined
+        ? cmdTab
+        : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    if (!tab?.id) return;
+    const settings = await loadSettings();
+    const targetResp = await chrome.tabs
+      .sendMessage(tab.id, { type: "GET_DEASCIIFY_COMMAND_TARGET" })
+      .catch(() => null);
+    if (!targetResp?.ok || typeof targetResp.text !== "string" || !targetResp.text.trim()) {
+      return;
+    }
+    if (targetResp.text.length > LIMITS.CONTEXT_MENU_MAX_CHARS) {
+      return;
+    }
+    await ensureOffscreenReady();
+    const res = await chrome.runtime.sendMessage({
+      target: "offscreen",
+      type: "DEASCIIFY",
+      text: targetResp.text,
+      circumflexMode: settings.circumflexMode,
+    });
+    if (!res?.ok || typeof res.result !== "string") {
+      return;
+    }
+    await chrome.tabs.sendMessage(tab.id, {
+      type: "APPLY_DEASCIIFY_COMMAND_RESULT",
+      targetKind: targetResp.targetKind,
+      original: targetResp.text,
+      result: res.result,
+    });
+  })().catch((err) => console.warn("[Zemberek SW] command error:", err));
+});
+
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   // Call sidePanel.open synchronously on the first turn so the transient user gesture is preserved
   if (info.menuItemId === MENU_OPEN_SIDEPANEL && tab) {
@@ -195,16 +248,19 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     return;
   }
 
+  const frameId = typeof info.frameId === "number" ? info.frameId : 0;
+
   if (info.menuItemId === MENU_INSPECT_SIDEPANEL && tab) {
     const openTask = chrome.sidePanel.open({ windowId: tab.windowId });
-    const selectedText = (info.selectionText ?? "")
-      .trim()
-      .slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
-    const payload: PendingSidePanelInspect = {
-      id: Date.now(),
-      text: selectedText,
-    };
     (async () => {
+      const rawSelected = await readSelectionPreservingLineBreaks(info, tab, frameId);
+      const selectedText = rawSelected
+        .replace(/^\s*\n+|\s+$/g, "")
+        .slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
+      const payload: PendingSidePanelInspect = {
+        id: Date.now(),
+        text: selectedText,
+      };
       await chrome.storage.local.set({
         zmbk_scratch_draft: selectedText,
         [SIDEPANEL_PENDING_INSPECT_KEY]: payload,
@@ -218,8 +274,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   }
 
   (async () => {
-    const selected = info.selectionText?.trim();
-    if (!selected || !tab?.id) return;
+    if (!tab?.id) return;
+    const selected = await readSelectionPreservingLineBreaks(info, tab, frameId);
+    if (!selected.trim()) return;
 
     if (selected.length > LIMITS.CONTEXT_MENU_MAX_CHARS) {
       return;
@@ -228,7 +285,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     await ensureOffscreenReady();
     const settings = await loadSettings();
 
-    const sendOpts = { frameId: typeof info.frameId === "number" ? info.frameId : 0 };
+    const sendOpts = { frameId };
 
     if (info.menuItemId === MENU_NORMALIZE) {
       const res = await chrome.runtime.sendMessage({

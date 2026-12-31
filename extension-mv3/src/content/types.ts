@@ -11,6 +11,19 @@ export interface ResolvedIssue {
   range: Range | null;
 }
 
+export interface LastAutoCorrection {
+  wordStart: number;
+  originalWord: string;
+  convertedWord: string;
+  boundaryChar: string;
+  caretAfter: number;
+}
+
+export interface RecentAutoPair {
+  originalLower: string;
+  convertedLower: string;
+}
+
 export interface TrackedEditor {
   el: HTMLElement;
   kind: "contenteditable" | "textcontrol";
@@ -28,6 +41,10 @@ export interface TrackedEditor {
   graceTimer: number | null;
   debounceTimer: number | null;
   activeReqId: number;
+  applyingAutoType: boolean;
+  lastAutoCorrection: LastAutoCorrection | null;
+  rejectedAutoWords: Set<string>;
+  recentAutoPairs: RecentAutoPair[];
   textCacheDirty: boolean;
   cachedText: string;
   cachedSlices: TextNodeSlice[];
@@ -50,3 +67,4 @@ export const TYPING_HOVER_LOCK_MS = 600;
 
 export const WORD_CHAR_RE = /[\p{L}\p{N}'’´`-]/u;
 export const BOUNDARY_COMMIT_CHAR_RE = /[\s.,;:!?…)\]}>"”»/\\—–]/u;
+export const INLINE_AUTOTYPE_BOUNDARY_RE = /^[ \u00A0.,;:?!]$/;

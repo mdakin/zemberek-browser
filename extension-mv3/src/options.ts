@@ -6,6 +6,7 @@ import {
 } from "./shared/i18n";
 import {
   LIMITS,
+  type AutoTypingMode,
   type ExtensionSettings,
   type FieldScope,
   type ResolvedUiLanguage,
@@ -22,6 +23,7 @@ import type { CircumflexOption } from "./wasm/zemberek-client";
 
 const uiLangSelect = document.getElementById("opt-ui-lang") as HTMLSelectElement;
 const fieldScopeSelect = document.getElementById("opt-field-scope") as HTMLSelectElement;
+const autoTypingSelect = document.getElementById("opt-auto-typing") as HTMLSelectElement;
 const circumflexSelect = document.getElementById("opt-circumflex") as HTMLSelectElement;
 const ignoreNonTrCheckbox = document.getElementById("opt-ignore-non-tr") as HTMLInputElement;
 const suppressNativeCheckbox = document.getElementById("opt-suppress-native") as HTMLInputElement;
@@ -107,6 +109,7 @@ function syncSettingsControls(s: ExtensionSettings): void {
 
   uiLangSelect.value = s.uiLanguage;
   fieldScopeSelect.value = s.fieldScope;
+  autoTypingSelect.value = s.autoTypingMode;
   circumflexSelect.value = s.circumflexMode;
   ignoreNonTrCheckbox.checked = s.ignoreNonTurkish;
   suppressNativeCheckbox.checked = s.suppressNativeSpellcheck;
@@ -221,6 +224,10 @@ uiLangSelect.addEventListener("change", () => {
 
 fieldScopeSelect.addEventListener("change", () => {
   void persistSettings({ fieldScope: fieldScopeSelect.value as FieldScope });
+});
+
+autoTypingSelect.addEventListener("change", () => {
+  void persistSettings({ autoTypingMode: autoTypingSelect.value as AutoTypingMode });
 });
 
 circumflexSelect.addEventListener("change", () => {

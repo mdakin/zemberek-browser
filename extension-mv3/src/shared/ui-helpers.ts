@@ -200,6 +200,97 @@ export function insertTextIntoTextarea(textarea: HTMLTextAreaElement, text: stri
   }
 }
 
+const MAX_UNDO_SNAPSHOTS = 30;
+const NATIVE_UNDO_EXEC_MAX_CHARS = 5_000;
+
+export interface TextUndoController {
+  applyProgrammaticChange(nextText: string): boolean;
+  undo(): string | null;
+  clearHistory(): void;
+  canUndo(): boolean;
+  syncButton(disabledOverride?: boolean): void;
+}
+
+function replaceTextareaValuePreservingNativeUndo(
+  textarea: HTMLTextAreaElement,
+  nextText: string
+): void {
+  if (textarea.value === nextText) return;
+  const prevScrollTop = textarea.scrollTop;
+  if (nextText.length <= NATIVE_UNDO_EXEC_MAX_CHARS && textarea.value.length <= NATIVE_UNDO_EXEC_MAX_CHARS) {
+    textarea.focus({ preventScroll: true });
+    textarea.setSelectionRange(0, textarea.value.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("insertText", false, nextText);
+    } catch {
+      ok = false;
+    }
+    if (!ok || textarea.value !== nextText) {
+      textarea.value = nextText;
+    }
+  } else {
+    textarea.value = nextText;
+  }
+  textarea.scrollTop = prevScrollTop;
+}
+
+export function createTextUndoController(options: {
+  textarea: HTMLTextAreaElement;
+  undoBtn: HTMLButtonElement;
+  onUndo?: (restoredText: string) => void;
+}): TextUndoController {
+  const { textarea, undoBtn, onUndo } = options;
+  const history: string[] = [];
+  let forceDisabled = false;
+
+  const updateBtn = (): void => {
+    undoBtn.disabled = forceDisabled || history.length === 0;
+  };
+  updateBtn();
+
+  const undo = (): string | null => {
+    if (forceDisabled || history.length === 0) return null;
+    const prev = history.pop()!;
+    replaceTextareaValuePreservingNativeUndo(textarea, prev);
+    updateBtn();
+    onUndo?.(prev);
+    return prev;
+  };
+
+  undoBtn.addEventListener("click", () => {
+    undo();
+  });
+
+  return {
+    applyProgrammaticChange(nextText: string): boolean {
+      const current = textarea.value;
+      if (nextText === current) {
+        return false;
+      }
+      history.push(current);
+      if (history.length > MAX_UNDO_SNAPSHOTS) {
+        history.shift();
+      }
+      replaceTextareaValuePreservingNativeUndo(textarea, nextText);
+      updateBtn();
+      return true;
+    },
+    undo,
+    clearHistory(): void {
+      history.length = 0;
+      updateBtn();
+    },
+    canUndo(): boolean {
+      return history.length > 0;
+    },
+    syncButton(disabledOverride: boolean = false): void {
+      forceDisabled = disabledOverride;
+      updateBtn();
+    },
+  };
+}
+
 export function initTurkishCharBar(options: {
   barEl: HTMLElement;
   toggleBtn: HTMLButtonElement;

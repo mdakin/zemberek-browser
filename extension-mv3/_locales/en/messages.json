@@ -10,5 +10,9 @@
   "extDescription": {
     "message": "Offline Turkish spellchecker, clitic spacing fixer, deasciifier, and morphological writing assistant.",
     "description": "Extension summary (<= 132 characters)"
+  },
+  "cmdDeasciifyDesc": {
+    "message": "Restore Turkish characters (Deasciify) in selection or active field",
+    "description": "Keyboard shortcut description"
   }
 }

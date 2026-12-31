@@ -56,6 +56,7 @@ const CORE_ASCII_TURKISH_WORDS = new Set<string>([
   "olur", "daha", "bile", "eger", "hala", "hic", "iste", "kimse", "oyle", "boyle",
   "soyle", "tabii", "yalniz", "yeni", "yine", "arkadas", "toplanti", "turkiye",
   "turkce", "istanbul", "ankara", "izmir", "bugun", "yarin", "guzel", "herkes",
+  "burda", "orda", "surda", "naber", "diil", "deil", "slm", "mrb", "tmm", "tsk", "cnm", "knk",
 ]);
 
 const ENGLISH_ORTHO_RE = /(?:^wh|tion$|sion$|ght$|ing$|ould$|ment$|ness$|ship$|able$|ible$|fully$)/;
@@ -211,6 +212,7 @@ export function isSentenceLikelyTurkish(
         if (
           rawKnownSet.has(low) ||
           t.surface.length >= 5 ||
+          (total <= 3 && t.surface.length >= 4) ||
           (t.surface.length >= 4 && hasTurkishDiacritics(t.surface))
         ) {
           repairedKnown += 1;
