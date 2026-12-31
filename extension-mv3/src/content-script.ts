@@ -1,8 +1,10 @@
 import {
   CANDIDATE_SELECTOR,
   findEditableRoot,
+  findSafeManualEditableRoot,
   isEligibleEditableRoot,
   isLiveCheckingAllowed,
+  isSafeManualCommandTarget,
   looksLikeRawCodeOrStructuredData,
   markInputAsPasswordPermanent,
   recordPasswordInputsInSubtree,
@@ -68,7 +70,7 @@ import {
   type ExtensionSettings,
   type PortCheckResponse,
 } from "./shared/protocol";
-import { SETTINGS_KEY, loadSettings, parseSettings } from "./shared/storage";
+import { SETTINGS_KEY, isDomainInDisabledList, loadSettings, parseSettings } from "./shared/storage";
 import type { TokenDisambiguation } from "./wasm/zemberek-client";
 
 const CONTEXT_MENU_HOVER_LOCK_MS = 800;
@@ -203,6 +205,13 @@ async function getOrConnectPort(): Promise<chrome.runtime.Port | null> {
       connected.onDisconnect.addListener(() => {
         void chrome.runtime.lastError;
         if (port === connected) port = null;
+        reqToEditor.clear();
+        for (const cb of pendingAnalyzeCallbacks.values()) cb([]);
+        pendingAnalyzeCallbacks.clear();
+        for (const cb of pendingNormalizeCallbacks.values()) cb("");
+        pendingNormalizeCallbacks.clear();
+        for (const cb of pendingAutoTypeCallbacks.values()) cb(null);
+        pendingAutoTypeCallbacks.clear();
       });
       port = connected;
       return connected;
@@ -1319,6 +1328,24 @@ window.addEventListener("pageshow", (ev) => {
   if (ev.persisted) reconcileAllEditorsWithSettings();
 });
 
+function isFrameActiveInTab(): boolean {
+  const active = getDeepActiveElement();
+  if (active instanceof HTMLIFrameElement) {
+    return false;
+  }
+  if (window === window.top) {
+    return true;
+  }
+  try {
+    if (window.frameElement) {
+      return window.parent.document.activeElement === window.frameElement;
+    }
+  } catch {
+    // Cross-origin parent frame: fall back to document.hasFocus()
+  }
+  return document.hasFocus();
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "GET_ACTIVE_SELECTION_TEXT") {
     sendResponse({ ok: true, text: getActiveSelectionTextInPage() });
@@ -1326,6 +1353,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "GET_DEASCIIFY_COMMAND_TARGET") {
+    if (
+      !clientSettings.enabled ||
+      isDomainInDisabledList(window.location.hostname || "", clientSettings.disabledDomains) ||
+      !isFrameActiveInTab()
+    ) {
+      return;
+    }
     const selText = getActiveSelectionTextInPage();
     if (selText) {
       sendResponse({ ok: true, targetKind: "selection", text: selText });
@@ -1334,35 +1368,44 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const active = getDeepActiveElement();
     if (
       (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
-      !active.readOnly &&
-      !active.disabled &&
-      active.type !== "password"
+      isSafeManualCommandTarget(active)
     ) {
       const val = active.value ?? "";
-      if (val.trim().length > 0 && val.length <= LIMITS.LIVE_EDITOR_MAX_CHARS) {
+      if (
+        val.trim().length > 0 &&
+        val.length <= LIMITS.LIVE_EDITOR_MAX_CHARS &&
+        !looksLikeRawCodeOrStructuredData(val)
+      ) {
         sendResponse({ ok: true, targetKind: "textcontrol-full", text: val });
-        return;
       }
-    }
-    const root = active instanceof HTMLElement ? locateRoot(active) : null;
-    if (root && !root.isContentEditable) {
-      sendResponse({ ok: false });
       return;
     }
+    const root = active instanceof HTMLElement ? findSafeManualEditableRoot(active) : null;
     if (root && root.isContentEditable) {
+      const wasTracked = trackedEditors.has(root);
       const ed = attachEditor(root, true);
       ed.textCacheDirty = true;
       rebuildEditorTextCache(ed);
-      if (ed.cachedText.trim().length > 0 && !ed.skippedOversized && !ed.hasExcludedSubtrees) {
-        sendResponse({ ok: true, targetKind: "contenteditable-lines", text: ed.cachedText });
-        return;
+      const text = ed.cachedText;
+      const eligible =
+        text.trim().length > 0 &&
+        !ed.skippedOversized &&
+        !ed.hasExcludedSubtrees &&
+        !looksLikeRawCodeOrStructuredData(text);
+      if (!wasTracked && !isLiveCheckingAllowed(clientSettings)) {
+        detachEditor(ed);
+      }
+      if (eligible) {
+        sendResponse({ ok: true, targetKind: "contenteditable-lines", text });
       }
     }
-    sendResponse({ ok: false });
     return;
   }
 
   if (message?.type === "APPLY_DEASCIIFY_COMMAND_RESULT") {
+    if (!isFrameActiveInTab()) {
+      return;
+    }
     const result = String(message.result ?? "");
     const original = typeof message.original === "string" ? message.original : "";
     const lang = resolveUiLanguage(clientSettings.uiLanguage);
@@ -1380,7 +1423,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
     if (message.targetKind === "textcontrol-full") {
       const active = getDeepActiveElement();
-      if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+      if (
+        (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+        isSafeManualCommandTarget(active)
+      ) {
         if (active.value === result) {
           showInPageToast(t(lang, "toastNoChangesNeeded"), lang);
           sendResponse({ ok: true, outcome: "unchanged" });
@@ -1397,12 +1443,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
     if (message.targetKind === "contenteditable-lines") {
       const active = getDeepActiveElement();
-      const root = active instanceof HTMLElement ? locateRoot(active) : null;
+      const root = active instanceof HTMLElement ? findSafeManualEditableRoot(active) : null;
       if (root && root.isContentEditable) {
+        const wasTracked = trackedEditors.has(root);
         const ed = attachEditor(root, true);
         ed.textCacheDirty = true;
         rebuildEditorTextCache(ed);
         if (ed.cachedText === result) {
+          if (!wasTracked && !isLiveCheckingAllowed(clientSettings)) {
+            detachEditor(ed);
+          }
           showInPageToast(t(lang, "toastNoChangesNeeded"), lang);
           sendResponse({ ok: true, outcome: "unchanged" });
           return;
@@ -1426,10 +1476,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
               replaceContentEditableRange(ed.el, range, resLines[sp.idx]);
             }
           }
-          ed.lastHash = 0;
-          scheduleEditorCheck(ed, true);
+          if (!wasTracked && !isLiveCheckingAllowed(clientSettings)) {
+            detachEditor(ed);
+          } else {
+            ed.lastHash = 0;
+            scheduleEditorCheck(ed, true);
+          }
           sendResponse({ ok: true, outcome: "replaced" });
           return;
+        }
+        if (!wasTracked && !isLiveCheckingAllowed(clientSettings)) {
+          detachEditor(ed);
         }
       }
     }

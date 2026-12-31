@@ -11,6 +11,35 @@ export function markInputAsPasswordPermanent(el: HTMLInputElement): void {
   everBeenPasswordInputs.add(el);
 }
 
+export function isPasswordOrMaskedInput(el: HTMLInputElement): boolean {
+  if (everBeenPasswordInputs.has(el)) return true;
+  const attrType = (el.getAttribute("type") ?? "text").trim().toLowerCase() || "text";
+  if (attrType === "password" || el.type === "password") {
+    everBeenPasswordInputs.add(el);
+    return true;
+  }
+  const textSecurity = window
+    .getComputedStyle(el)
+    .getPropertyValue("-webkit-text-security")
+    .trim()
+    .toLowerCase();
+  if (textSecurity && textSecurity !== "none") {
+    everBeenPasswordInputs.add(el);
+    return true;
+  }
+  return false;
+}
+
+export function isSensitiveTextControl(el: HTMLInputElement | HTMLTextAreaElement): boolean {
+  if (hasBlockedAutocomplete(el)) return true;
+  const haystack = getElementHintHaystack(el);
+  if (el instanceof HTMLInputElement) {
+    if (isPasswordOrMaskedInput(el)) return true;
+    return STRICT_SENSITIVE_INPUT_RE.test(haystack) || SENSITIVE_INPUT_SUBSTRING_RE.test(haystack);
+  }
+  return SENSITIVE_TEXTAREA_HINT_RE.test(haystack);
+}
+
 export function recordPasswordInputsInSubtree(root: ParentNode): void {
   if (
     root instanceof HTMLInputElement &&
@@ -297,6 +326,88 @@ export function isEligibleEditableRoot(
   }
 
   return false;
+}
+
+/**
+ * Checks whether an explicitly focused element is safe for a user-triggered command
+ * (such as `Alt+Shift+D`), enforcing all password, sensitive-input, and code-editor exclusions
+ * regardless of `fieldScope` (`prose` / `all-inputs` / `manual`).
+ */
+export function isSafeManualCommandTarget(el: HTMLElement): boolean {
+  if (!el.isConnected) return false;
+  if (el.closest("#zmbk-assistant-root, [data-zmbk-mirror]")) return false;
+  if (isInsideCodeContainer(el) || hasPageExplicitOptOut(el)) return false;
+
+  if (
+    el.getAttribute("aria-readonly") === "true" ||
+    el.getAttribute("aria-disabled") === "true" ||
+    el.closest("search") !== null
+  ) {
+    return false;
+  }
+
+  const role = el.getAttribute("role")?.trim().toLowerCase();
+  if (role && BLOCKED_ARIA_ROLES.has(role)) return false;
+
+  const inputMode = el.getAttribute("inputmode")?.trim().toLowerCase();
+  if (inputMode && BLOCKED_INPUT_MODES.has(inputMode)) return false;
+
+  if (hasBlockedAutocomplete(el)) return false;
+
+  if (el instanceof HTMLInputElement) {
+    if (el.readOnly || el.disabled || isPasswordOrMaskedInput(el)) return false;
+    const attrType = (el.getAttribute("type") ?? "text").trim().toLowerCase() || "text";
+    if (attrType !== "text") return false;
+    const haystack = getElementHintHaystack(el);
+    if (STRICT_SENSITIVE_INPUT_RE.test(haystack) || SENSITIVE_INPUT_SUBSTRING_RE.test(haystack)) {
+      return false;
+    }
+    if (!isSubjectOrTitleInput(el) && NON_PROSE_INPUT_TOKEN_RE.test(haystack)) {
+      return false;
+    }
+    return true;
+  }
+
+  if (el instanceof HTMLTextAreaElement) {
+    if (el.readOnly || el.disabled) return false;
+    if (SENSITIVE_TEXTAREA_HINT_RE.test(getElementHintHaystack(el))) return false;
+    if (isMonospaceCodeTextarea(el)) return false;
+    return true;
+  }
+
+  if (el.isContentEditable) {
+    return true;
+  }
+
+  return false;
+}
+
+export function findSafeManualEditableRoot(target: EventTarget | null): HTMLElement | null {
+  let el: HTMLElement | null = null;
+  if (target instanceof HTMLElement) {
+    el = target;
+  } else if (target instanceof Node && target.parentElement) {
+    el = target.parentElement;
+  }
+  if (!el) return null;
+
+  if (el instanceof HTMLInputElement && isPasswordOrMaskedInput(el)) {
+    return null;
+  }
+  if (el.closest("#zmbk-assistant-root, [data-zmbk-mirror]")) return null;
+
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+    return isSafeManualCommandTarget(el) ? el : null;
+  }
+
+  if (el.isContentEditable) {
+    let cur: HTMLElement = el;
+    while (cur.parentElement && cur.parentElement.isContentEditable) {
+      cur = cur.parentElement;
+    }
+    return isSafeManualCommandTarget(cur) ? cur : null;
+  }
+  return null;
 }
 
 export function findEditableRoot(
