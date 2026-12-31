@@ -1016,6 +1016,139 @@ export async function verifyExtensionSurfacesAndMultiTab(cdp, extId, tab1Session
     assert.equal(cmdTaAfter.value, "bugün toplantı var\nyarın görüşürüz");
     assert.equal(cmdTaAfter.caret, 5, "Alt+Shift+D full-field deasciify must preserve caret position");
 
+    // Verify Alt+Shift+D multi-frame safety (unfocused sibling iframe never races/blocks focused frame,
+    // focused iframe editor succeeds) AND sensitive/code field guards (revealed password, API token, code editor)
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(async () => {
+        const bgFrame = document.createElement("iframe");
+        bgFrame.id = "zmbk-cmd-bg-iframe";
+        bgFrame.src = "about:blank";
+        document.body.appendChild(bgFrame);
+
+        const edFrame = document.createElement("iframe");
+        edFrame.id = "zmbk-cmd-ed-iframe";
+        edFrame.src = "about:blank";
+        edFrame.style.cssText = "width:360px;height:90px;";
+        document.body.appendChild(edFrame);
+        await new Promise((r) => setTimeout(r, 120));
+
+        const edDoc = edFrame.contentDocument;
+        edDoc.body.innerHTML = '<textarea id="inner-ta" style="width:320px;height:70px;">acik kaynak guzeldir</textarea>';
+        edFrame.focus();
+        const innerTa = edDoc.getElementById("inner-ta");
+        innerTa.focus();
+      })()`
+    );
+    const iframeCmdTarget = await waitForCondition(async () => {
+      return evalInSession(
+        cdp,
+        optSession,
+        `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "GET_DEASCIIFY_COMMAND_TARGET" })`
+      );
+    }, 5000);
+    assert.equal(iframeCmdTarget?.ok, true, "Focused iframe editor must win GET_DEASCIIFY_COMMAND_TARGET without parent/sibling iframe race");
+    assert.equal(iframeCmdTarget?.text, "acik kaynak guzeldir");
+    await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, {
+        type: "APPLY_DEASCIIFY_COMMAND_RESULT",
+        targetKind: "textcontrol-full",
+        original: "acik kaynak guzeldir",
+        result: "açık kaynak güzeldir"
+      })`
+    );
+    const iframeAfterVal = await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        const edFrame = document.getElementById("zmbk-cmd-ed-iframe");
+        const val = edFrame?.contentDocument?.getElementById("inner-ta")?.value ?? "";
+        edFrame?.remove();
+        return val;
+      })()`
+    );
+    assert.equal(iframeAfterVal, "açık kaynak güzeldir");
+
+    // Sensitive & code-editor fields must never respond to GET_DEASCIIFY_COMMAND_TARGET (even with background iframe still mounted)
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(async () => {
+        const pwd = document.createElement("input");
+        pwd.dataset.testRef = "revealed-anon";
+        pwd.type = "password";
+        pwd.value = "gizlisifre123";
+        document.body.appendChild(pwd);
+        await Promise.resolve(); // allow MutationObserver to record initial type="password"
+        pwd.type = "text"; // user clicked 'show password'
+        pwd.focus();
+        pwd.setSelectionRange(0, 13);
+      })()`
+    );
+    const pwdCmdResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "GET_DEASCIIFY_COMMAND_TARGET" }).catch(() => null)`
+    );
+    assert.equal(Boolean(pwdCmdResp?.ok), false, "Revealed password field must never be read by Alt+Shift+D");
+
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        document.querySelector('[data-test-ref="revealed-anon"]')?.remove();
+        const tok = document.createElement("input");
+        tok.dataset.testRef = "api-tok";
+        tok.type = "text";
+        tok.name = "api_token";
+        tok.value = "gizlitoken123";
+        document.body.appendChild(tok);
+        tok.focus();
+        tok.setSelectionRange(0, 13);
+      })()`
+    );
+    const tokCmdResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "GET_DEASCIIFY_COMMAND_TARGET" }).catch(() => null)`
+    );
+    assert.equal(Boolean(tokCmdResp?.ok), false, "Selected API token input must never be read by Alt+Shift+D");
+
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        document.querySelector('[data-test-ref="api-tok"]')?.remove();
+        const codeWrap = document.createElement("div");
+        codeWrap.id = "zmbk-cm-wrap";
+        codeWrap.className = "cm-editor";
+        const cmCe = document.createElement("div");
+        cmCe.className = "cm-content";
+        cmCe.contentEditable = "true";
+        cmCe.textContent = "const gorusuruz = 1;";
+        codeWrap.appendChild(cmCe);
+        document.body.appendChild(codeWrap);
+        cmCe.focus();
+      })()`
+    );
+    const codeCmdResp = await evalInSession(
+      cdp,
+      optSession,
+      `chrome.tabs.sendMessage(${readOnlyToastCheck.tabId}, { type: "GET_DEASCIIFY_COMMAND_TARGET" }).catch(() => null)`
+    );
+    assert.equal(Boolean(codeCmdResp?.ok), false, "CodeMirror contenteditable must never be touched by Alt+Shift+D");
+    await evalInSession(
+      cdp,
+      tab1Session,
+      `(() => {
+        document.getElementById("zmbk-cm-wrap")?.remove();
+        document.getElementById("zmbk-cmd-bg-iframe")?.remove();
+      })()`
+    );
+
     // Test opt-in Live Auto-Typing ("deasciify" & "deasciify-and-typos") toggled directly from Popup dropdown!
     await evalInSession(
       cdp,

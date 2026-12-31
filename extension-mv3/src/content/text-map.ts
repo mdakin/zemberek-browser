@@ -2,6 +2,7 @@ import { fnv1a32, LIMITS } from "../shared/protocol";
 import type { WasmSpanIssue } from "../wasm/zemberek-client";
 import {
   isExcludedRichSubtreeElement,
+  isSensitiveTextControl,
   maskMarkdownCodeSpansPreservingOffsets,
 } from "./eligibility";
 import {
@@ -556,6 +557,12 @@ export type SelectionApplyOutcome = "replaced" | "copied" | "unchanged" | "noop"
  */
 export function getActiveSelectionTextInPage(): string | null {
   const active = getDeepActiveElement();
+  if (
+    (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+    isSensitiveTextControl(active)
+  ) {
+    return null;
+  }
   if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
     const start = active.selectionStart ?? 0;
     const end = active.selectionEnd ?? start;
@@ -580,6 +587,12 @@ export function replaceActiveSelectionInPage(
   originalText?: string
 ): SelectionApplyOutcome {
   const active = getDeepActiveElement();
+  if (
+    (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+    isSensitiveTextControl(active)
+  ) {
+    return "noop";
+  }
   if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
     const start = active.selectionStart ?? 0;
     const end = active.selectionEnd ?? start;
