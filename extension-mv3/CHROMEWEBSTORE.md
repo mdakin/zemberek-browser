@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Zemberek Türkçe Yazım ve Düzeltme Asistanı
 
-> Last Updated: 2026-12-04
+> Last Updated: 2026-12-31
 
 ## Store Listing
 
@@ -16,7 +16,7 @@ Zemberek Türkçe Yazım ve Düzeltme Asistanı, web sayfalarındaki metin alanl
 Temel Özellikler:
 Bağlama duyarlı Türkçe yazım denetimi ve tek tıkla düzeltme önerileri
 Ayrı veya bitişik yazılan -de/-da, soru eki mi ve bağlaç hatalarını mavi dalgalı çizgiyle gösterme
-ASCII klavyeyle yazılmış Türkçe metinlerde ç, ğ, ı, İ, ö, ş, ü karakterlerini cümle bağlamına göre doğru tamamlama (Deasciify)
+ASCII klavyeyle yazılmış Türkçe metinlerde ç, ğ, ı, İ, ö, ş, ü karakterlerini cümle bağlamına göre doğru tamamlama (Deasciify) ve isteğe bağlı yazarken otomatik düzeltme + Alt+Shift+D kısayolu
 Yabancı dil (İngilizce, Almanca vb.) algılama koruması: Türkçe olmayan cümlelerde gereksiz düzeltme önermez ve tarayıcının kendi yazım denetimine bırakır
 Tarayıcının çakışan alt çizgilerini otomatik gizleyerek temiz ve tek katmanlı görünüm sunma
 Özel isim kesme işareti ve büyük/küçük harf uyumu denetimi
@@ -53,7 +53,7 @@ Zemberek Turkish Writing Assistant checks and corrects Turkish spelling errors, 
 Key Features:
 Context-aware Turkish spellchecking with one-click replacement suggestions
 Blue wavy underlines for separate or joined clitics and particles (-de/-da, question particle mi, conjunction ki)
-Context-sensitive Turkish character restoration (Deasciifier) for ASCII-typed Turkish text (ç, ğ, ı, İ, ö, ş, ü) and toggleable quick-insert character bar
+Context-sensitive Turkish character restoration (Deasciifier) for ASCII-typed Turkish text (ç, ğ, ı, İ, ö, ş, ü), toggleable quick-insert character bar, optional auto-correct while typing, and Alt+Shift+D shortcut
 Automatic foreign-language protection: stays silent on English and other non-Turkish text so the browser's built-in spellchecker works without overlapping underlines
 Proper-noun apostrophe and Turkish casing checks (İ/i, I/ı)
 Side Panel Writing Studio and morphological root + suffix analyzer for longer drafts, Google Docs, and PDFs (plus right-click "Inspect in Side Panel")
@@ -102,6 +102,7 @@ Nothing you type or select ever leaves your browser. All linguistic analysis run
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 0.2.18 | 2026-12-31 | Added opt-in Auto-Correct While Typing (`Off` / `Deasciify` / `Deasciify + High-Confidence Typos`) with Backspace/Ctrl+Z/manual-revert memory, global `Alt+Shift+D` deasciify shortcut, Popup & Side Panel Undo button, line-preserving `contenteditable` Fix All and context-menu selection handling, and upgraded `zemberek-rs v0.2.1` engine (`CompactMphf`, upstream 0.21–0.22 morphology parity, and precision/recall fixes). | Draft |
 | 0.2.17 | 2026-12-04 | Added localized Shadow-DOM confirmation toast for right-click `Düzelt` / `Deasciify` on read-only page selections (`Result copied to clipboard` / `No changes needed`), localized Wasm worker size-limit errors, and standardized async/await helpers across MV3 modules. | Draft |
 | 0.2.16 | 2026-12-04 | Added full Turkish + English (`tr` / `en`) localization: Chrome `_locales/` (`__MSG_extName__`, `__MSG_extDescription__`) for dual-language CWS Store Listings and live in-app `Auto (Browser Language) / Türkçe / English` selector in Settings covering Popup, Side Panel, Options, suggestion popover card, and right-click context menus. | Draft |
 | 0.2.15 | 2026-12-04 | Migrated all settings and personal dictionary storage from `chrome.storage.sync` to strictly on-device `chrome.storage.local` (`0` bytes off-device transmission, zero sync quota throttling) and aligned `PRIVACY.md` and CWS disclosures. | Draft |

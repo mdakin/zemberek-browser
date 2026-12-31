@@ -1,6 +1,7 @@
 import {
   DEFAULT_SETTINGS,
   LIMITS,
+  type AutoTypingMode,
   type ExtensionSettings,
   type FieldScope,
   type UiLanguageOption,
@@ -67,6 +68,13 @@ function sanitizeFieldScope(val: unknown): FieldScope {
   return DEFAULT_SETTINGS.fieldScope;
 }
 
+function sanitizeAutoTypingMode(val: unknown): AutoTypingMode {
+  if (val === "off" || val === "deasciify" || val === "deasciify-and-typos") {
+    return val;
+  }
+  return DEFAULT_SETTINGS.autoTypingMode;
+}
+
 function sanitizeUiLanguage(val: unknown): UiLanguageOption {
   if (val === "auto" || val === "tr" || val === "en") {
     return val;
@@ -101,6 +109,10 @@ export function parseSettings(
       circumflexMode === "none" || circumflexMode === "full" || circumflexMode === "disambiguation"
         ? circumflexMode
         : fallback.circumflexMode,
+    autoTypingMode:
+      stored?.autoTypingMode !== undefined
+        ? sanitizeAutoTypingMode(stored.autoTypingMode)
+        : fallback.autoTypingMode,
     ignoreNonTurkish: Boolean(stored?.ignoreNonTurkish ?? fallback.ignoreNonTurkish),
     suppressNativeSpellcheck: Boolean(
       stored?.suppressNativeSpellcheck ?? fallback.suppressNativeSpellcheck

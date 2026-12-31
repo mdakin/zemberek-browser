@@ -33,11 +33,18 @@ const TR_MESSAGES = {
   copied: "Kopyalandı",
   copyFailed: "Kopyalanamadı",
 
+  undoAria: "Son düzeltmeyi geri al",
+  undoTitle: "Geri Al",
+
   clearAria: "Metni temizle",
   clearTitle: "Temizle",
 
   siteActiveSwitch: "Bu sitede aktif",
   inPageActiveSwitch: "Sayfa içi denetim aktif",
+  popupAutoTypingLabel: "Yazarken düzelt",
+  popupAutoTypingOff: "Kapalı",
+  popupAutoTypingDeasc: "Deasciify (ç ğ ı ö ş ü)",
+  popupAutoTypingBoth: "Deasciify + Yazım",
 
   advancedLabel: "Gelişmiş:",
   spIssuesHeading: "Bulunan Öneriler",
@@ -70,6 +77,13 @@ const TR_MESSAGES = {
   optFieldScopeManual: "Yalnız Sağ Tık ve Yan Panel (Otomatik Alt Çizgi Yok)",
   optFieldScopeHint:
     "Şifre, e-posta, telefon, arama, doğrulama kodu ve kod editörleri her zaman otomatik dışlanır.",
+
+  optAutoTypingLabel: "Yazarken Otomatik Düzeltme",
+  optAutoTypingOff: "Kapalı (Varsayılan — Yalnız Alt Çizgi)",
+  optAutoTypingDeasc: "Türkçe Karakter Tamamla (İngilizce Klavye / Deasciify)",
+  optAutoTypingBoth: "Türkçe Karakter + Yüksek Güvenli Yazım Hataları",
+  optAutoTypingHint:
+    "Boşluk veya noktalama tuşuna basıldığında sözcüğü tamamlar. Backspace veya Ctrl+Z ile geri aldığınız sözcük tekrar değiştirilmez.",
 
   optCircumflexLabel: "Şapkalı Harf (â / î / û)",
   optCircumflexDisambig: "Yalnız Anlam Ayırıcı (hala → hâlâ, kar → kâr)",
@@ -157,11 +171,18 @@ const EN_MESSAGES: Record<MessageKey, string> = {
   copied: "Copied",
   copyFailed: "Copy failed",
 
+  undoAria: "Undo last correction",
+  undoTitle: "Undo",
+
   clearAria: "Clear text",
   clearTitle: "Clear",
 
   siteActiveSwitch: "Active on this site",
   inPageActiveSwitch: "In-page checking active",
+  popupAutoTypingLabel: "While typing",
+  popupAutoTypingOff: "Off",
+  popupAutoTypingDeasc: "Deasciify (ç ğ ı ö ş ü)",
+  popupAutoTypingBoth: "Deasciify + Typos",
 
   advancedLabel: "Advanced:",
   spIssuesHeading: "Suggestions",
@@ -195,6 +216,13 @@ const EN_MESSAGES: Record<MessageKey, string> = {
   optFieldScopeManual: "Right-Click & Side Panel Only (No Automatic Underlines)",
   optFieldScopeHint:
     "Password, email, phone, search, verification code, and code editor fields are always excluded automatically.",
+
+  optAutoTypingLabel: "Auto-Correct While Typing",
+  optAutoTypingOff: "Off (Default — Underlines Only)",
+  optAutoTypingDeasc: "Restore Turkish Characters (US Keyboard / Deasciify)",
+  optAutoTypingBoth: "Turkish Characters + High-Confidence Typos",
+  optAutoTypingHint:
+    "Applies on Space or punctuation. Reverting a word with Backspace or Ctrl+Z prevents it from being changed again.",
 
   optCircumflexLabel: "Circumflex Accent (â / î / û)",
   optCircumflexDisambig: "Disambiguation Only (hala → hâlâ, kar → kâr)",

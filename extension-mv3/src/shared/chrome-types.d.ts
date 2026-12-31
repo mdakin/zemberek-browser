@@ -122,6 +122,12 @@ declare namespace chrome {
     };
   }
 
+  namespace commands {
+    const onCommand: {
+      addListener(callback: (command: string, tab?: tabs.Tab) => void): void;
+    };
+  }
+
   namespace i18n {
     interface LanguageDetectionResult {
       isReliable: boolean;

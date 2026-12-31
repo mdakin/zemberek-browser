@@ -4,7 +4,12 @@ import {
   resolveUiLanguage,
   t,
 } from "./shared/i18n";
-import { LIMITS, type ExtensionSettings, type ResolvedUiLanguage } from "./shared/protocol";
+import {
+  LIMITS,
+  type AutoTypingMode,
+  type ExtensionSettings,
+  type ResolvedUiLanguage,
+} from "./shared/protocol";
 import {
   SETTINGS_KEY,
   isDomainInDisabledList,
@@ -15,6 +20,7 @@ import {
   broadcastRecheckToTabs,
   createCopyFeedbackController,
   createDraftStorageController,
+  createTextUndoController,
   initTurkishCharBar,
 } from "./shared/ui-helpers";
 
@@ -23,12 +29,14 @@ const popupCharBar = document.getElementById("popup-char-bar") as HTMLDivElement
 const btnToggleChars = document.getElementById("btn-toggle-chars") as HTMLButtonElement;
 const btnNormalize = document.getElementById("btn-normalize") as HTMLButtonElement;
 const btnDeasciify = document.getElementById("btn-deasciify") as HTMLButtonElement;
+const btnUndo = document.getElementById("btn-undo") as HTMLButtonElement;
 const btnCopy = document.getElementById("btn-copy") as HTMLButtonElement;
 const btnClear = document.getElementById("btn-clear") as HTMLButtonElement;
 const toggleEnabled = document.getElementById("toggle-enabled") as HTMLInputElement;
 const siteToggleRow = document.getElementById("site-toggle-row") as HTMLDivElement;
 const toggleSiteEnabled = document.getElementById("toggle-site-enabled") as HTMLInputElement;
 const siteDomainBadge = document.getElementById("site-domain-badge") as HTMLSpanElement;
+const popupAutoTypingSelect = document.getElementById("popup-auto-typing") as HTMLSelectElement;
 const btnOpenSidePanel = document.getElementById("btn-open-sidepanel") as HTMLButtonElement;
 const btnOpenSettings = document.getElementById("btn-open-settings") as HTMLButtonElement;
 
@@ -37,6 +45,14 @@ let hasLongSidePanelDraft = false;
 
 const copyFeedback = createCopyFeedbackController(() => currentLang);
 const draftStorage = createDraftStorageController(LIMITS.POPUP_MAX_CHARS);
+const undoCtrl = createTextUndoController({
+  textarea: scratchInput,
+  undoBtn: btnUndo,
+  onUndo: (restored) => {
+    hasLongSidePanelDraft = false;
+    void draftStorage.saveImmediate(restored);
+  },
+});
 const charBar = initTurkishCharBar({
   barEl: popupCharBar,
   toggleBtn: btnToggleChars,
@@ -71,6 +87,7 @@ function setPopupBusy(busy: boolean): void {
   isBusy = busy;
   btnNormalize.disabled = busy;
   btnDeasciify.disabled = busy;
+  undoCtrl.syncButton(busy);
 }
 
 function extractHttpHostname(url: string | undefined): string | null {
@@ -91,6 +108,8 @@ async function refreshPopupState(): Promise<void> {
     const s = stateResp.settings as ExtensionSettings;
     applyPopupLanguage(resolveUiLanguage(s.uiLanguage));
     toggleEnabled.checked = s.enabled;
+    popupAutoTypingSelect.value = s.autoTypingMode;
+    popupAutoTypingSelect.disabled = !s.enabled;
     charBar.setVisible(Boolean(s.showCharBar));
     cachedDisabledDomains = [...(s.disabledDomains ?? [])];
   }
@@ -144,7 +163,7 @@ async function runPopupTransform(op: "NORMALIZE" | "DEASCIIFY"): Promise<void> {
       payload: { type: op, text },
     });
     if (reply?.ok && typeof reply.result === "string") {
-      scratchInput.value = reply.result;
+      undoCtrl.applyProgrammaticChange(reply.result);
       await draftStorage.saveImmediate(scratchInput.value);
     }
   } finally {
@@ -160,9 +179,20 @@ scratchInput.addEventListener("input", () => {
 toggleEnabled.addEventListener("change", () => {
   void (async () => {
     toggleSiteEnabled.disabled = !toggleEnabled.checked;
+    popupAutoTypingSelect.disabled = !toggleEnabled.checked;
     await chrome.runtime.sendMessage({
       type: "UPDATE_SETTINGS",
       settings: { enabled: toggleEnabled.checked },
+    });
+    await broadcastRecheckToTabs({ currentWindow: true });
+  })();
+});
+
+popupAutoTypingSelect.addEventListener("change", () => {
+  void (async () => {
+    await chrome.runtime.sendMessage({
+      type: "UPDATE_SETTINGS",
+      settings: { autoTypingMode: popupAutoTypingSelect.value as AutoTypingMode },
     });
     await broadcastRecheckToTabs({ currentWindow: true });
   })();
@@ -194,6 +224,7 @@ btnCopy.addEventListener("click", () => void copyFeedback.copyWithFeedback(btnCo
 
 btnClear.addEventListener("click", () => {
   hasLongSidePanelDraft = false;
+  undoCtrl.clearHistory();
   scratchInput.value = "";
   scratchInput.placeholder = t(currentLang, "popupPlaceholder");
   void draftStorage.clear();
@@ -220,11 +251,20 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   const parsed = parseSettings(changes[SETTINGS_KEY].newValue as Partial<ExtensionSettings>);
   applyPopupLanguage(resolveUiLanguage(parsed.uiLanguage));
   toggleEnabled.checked = parsed.enabled;
+  popupAutoTypingSelect.value = parsed.autoTypingMode;
+  popupAutoTypingSelect.disabled = !parsed.enabled;
   charBar.setVisible(parsed.showCharBar);
   cachedDisabledDomains = [...parsed.disabledDomains];
   if (activeSiteHostname) {
     toggleSiteEnabled.checked = !isDomainInDisabledList(activeSiteHostname, cachedDisabledDomains);
     toggleSiteEnabled.disabled = !parsed.enabled;
+  }
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && ev.code === "KeyD") {
+    ev.preventDefault();
+    void runPopupTransform("DEASCIIFY");
   }
 });
 

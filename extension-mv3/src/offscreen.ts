@@ -136,6 +136,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const result = await callWorkerRpc({
           op: "CHECK_PARAGRAPH",
           text: String(message.text ?? ""),
+          strictForeignOnly: Boolean(message.strictForeignOnly),
         });
         sendResponse({ ok: true, ...result });
         break;

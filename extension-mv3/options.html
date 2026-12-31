@@ -201,6 +201,16 @@
       </div>
 
       <div class="field">
+        <label class="field-label" for="opt-auto-typing" data-i18n="optAutoTypingLabel">Yazarken Otomatik Düzeltme</label>
+        <select id="opt-auto-typing" name="autoTypingMode" aria-describedby="hint-auto-typing">
+          <option value="off" data-i18n="optAutoTypingOff">Kapalı (Varsayılan — Yalnız Alt Çizgi)</option>
+          <option value="deasciify" data-i18n="optAutoTypingDeasc">Türkçe Karakter Tamamla (İngilizce Klavye / Deasciify)</option>
+          <option value="deasciify-and-typos" data-i18n="optAutoTypingBoth">Türkçe Karakter + Yüksek Güvenli Yazım Hataları</option>
+        </select>
+        <span id="hint-auto-typing" class="field-hint" data-i18n="optAutoTypingHint">Boşluk veya noktalama tuşuna basıldığında sözcüğü tamamlar. Backspace veya Ctrl+Z ile geri aldığınız sözcük tekrar değiştirilmez.</span>
+      </div>
+
+      <div class="field">
         <label class="field-label" for="opt-circumflex" data-i18n="optCircumflexLabel">Şapkalı Harf (â / î / û)</label>
         <select id="opt-circumflex" name="circumflexMode" aria-describedby="hint-circumflex">
           <option value="disambiguation" data-i18n="optCircumflexDisambig">Yalnız Anlam Ayırıcı (hala → hâlâ, kar → kâr)</option>

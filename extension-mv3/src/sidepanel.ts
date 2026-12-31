@@ -16,6 +16,7 @@ import { SETTINGS_KEY, parseSettings } from "./shared/storage";
 import {
   createCopyFeedbackController,
   createDraftStorageController,
+  createTextUndoController,
   initTurkishCharBar,
 } from "./shared/ui-helpers";
 import type { TokenDisambiguation, WasmSpanIssue } from "./wasm/zemberek-client";
@@ -28,6 +29,7 @@ const btnCheck = document.getElementById("sp-btn-check") as HTMLButtonElement;
 const btnNormalize = document.getElementById("sp-btn-normalize") as HTMLButtonElement;
 const btnDeasc = document.getElementById("sp-btn-deasc") as HTMLButtonElement;
 const btnMorph = document.getElementById("sp-btn-morph") as HTMLButtonElement;
+const btnUndo = document.getElementById("sp-btn-undo") as HTMLButtonElement;
 const btnCopy = document.getElementById("sp-btn-copy") as HTMLButtonElement;
 const btnClear = document.getElementById("sp-btn-clear") as HTMLButtonElement;
 const btnSettings = document.getElementById("sp-btn-settings") as HTMLButtonElement;
@@ -62,6 +64,22 @@ let lastMorphView: MorphViewState = { kind: "idle" };
 
 const copyFeedback = createCopyFeedbackController(() => currentLang);
 const draftStorage = createDraftStorageController(LIMITS.DRAFT_STORAGE_MAX_CHARS);
+const undoCtrl = createTextUndoController({
+  textarea: editorEl,
+  undoBtn: btnUndo,
+  onUndo: (restored) => {
+    void (async () => {
+      await draftStorage.saveImmediate(restored);
+      if (!restored.trim()) {
+        resetPanelsToIdle();
+      } else if (restored.length <= LIMITS.POPUP_MAX_CHARS) {
+        await runCheck();
+      } else {
+        statusEl.textContent = "";
+      }
+    })();
+  },
+});
 const charBar = initTurkishCharBar({
   barEl: spCharBar,
   toggleBtn: btnToggleChars,
@@ -84,6 +102,7 @@ function setActionButtonsBusy(busy: boolean): void {
   btnNormalize.disabled = busy;
   btnDeasc.disabled = busy;
   btnMorph.disabled = busy;
+  undoCtrl.syncButton(busy);
 }
 
 function showContainerMessage(container: HTMLElement, text: string): void {
@@ -158,6 +177,7 @@ async function applyInspectPayload(payload: PendingSidePanelInspect | undefined)
   await chrome.storage.local.remove(SIDEPANEL_PENDING_INSPECT_KEY).catch(() => null);
 
   const clipped = payload.text.slice(0, LIMITS.SIDE_PANEL_MAX_CHARS);
+  undoCtrl.clearHistory();
   editorEl.value = clipped;
   await draftStorage.saveImmediate(clipped);
 
@@ -173,7 +193,7 @@ async function applyInspectPayload(payload: PendingSidePanelInspect | undefined)
     const [checkReply, morphReply] = await Promise.all([
       chrome.runtime.sendMessage({
         type: "PROXY_OFFSCREEN",
-        payload: { type: "CHECK_PARAGRAPH", text: clipped },
+        payload: { type: "CHECK_PARAGRAPH", text: clipped, strictForeignOnly: true },
       }),
       canAnalyze
         ? chrome.runtime.sendMessage({
@@ -296,10 +316,11 @@ function renderIssues(
         void runCheck();
         return;
       }
-      editorEl.value =
+      const nextVal =
         editorEl.value.slice(0, iss.utf16Start) +
         iss.replacement +
         editorEl.value.slice(iss.utf16End);
+      undoCtrl.applyProgrammaticChange(nextVal);
       void draftStorage.saveImmediate(editorEl.value);
       void runCheck();
     });
@@ -422,7 +443,7 @@ async function runCheck(): Promise<void> {
   try {
     const reply = await chrome.runtime.sendMessage({
       type: "PROXY_OFFSCREEN",
-      payload: { type: "CHECK_PARAGRAPH", text },
+      payload: { type: "CHECK_PARAGRAPH", text, strictForeignOnly: true },
     });
     if (reply?.ok && Array.isArray(reply.issues)) {
       renderIssues(
@@ -455,7 +476,7 @@ async function runSidePanelTransform(
       payload: { type: op, text },
     });
     if (reply?.ok && typeof reply.result === "string") {
-      editorEl.value = reply.result;
+      undoCtrl.applyProgrammaticChange(reply.result);
       await draftStorage.saveImmediate(editorEl.value);
       updated = true;
     } else if (reply?.error) {
@@ -530,6 +551,7 @@ btnMorph.addEventListener("click", () => {
 btnCopy.addEventListener("click", () => void copyFeedback.copyWithFeedback(btnCopy, editorEl.value));
 
 btnClear.addEventListener("click", () => {
+  undoCtrl.clearHistory();
   editorEl.value = "";
   void draftStorage.clear();
   resetPanelsToIdle();
@@ -538,6 +560,13 @@ btnClear.addEventListener("click", () => {
 
 btnSettings.addEventListener("click", () => {
   void chrome.runtime.openOptionsPage();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && ev.code === "KeyD") {
+    ev.preventDefault();
+    void runSidePanelTransform("DEASCIIFY", "spDeasciifiedDone");
+  }
 });
 
 chrome.runtime.onMessage.addListener((message) => {

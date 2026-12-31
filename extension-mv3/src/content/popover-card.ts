@@ -26,7 +26,14 @@ export interface PopoverBridge {
 const sessionIgnoredSurfaces = new Set<string>();
 
 export function isSessionIgnoredSurface(surface: string): boolean {
-  return sessionIgnoredSurfaces.has(surface);
+  return sessionIgnoredSurfaces.has(surface) || sessionIgnoredSurfaces.has(surface.toLowerCase());
+}
+
+export function addSessionIgnoredSurface(surface: string): void {
+  const trimmed = surface.trim();
+  if (!trimmed) return;
+  sessionIgnoredSurfaces.add(trimmed);
+  sessionIgnoredSurfaces.add(trimmed.toLowerCase());
 }
 
 let uiHost: HTMLDivElement | null = null;
@@ -345,34 +352,82 @@ export function openSuggestionCard(
       ev.preventDefault();
       ev.stopPropagation();
       void (async () => {
+        ed.textCacheDirty = true;
+        rebuildEditorTextCache(ed);
         const fullText = ed.cachedText;
         if (!fullText || fullText.length > LIMITS.LIVE_EDITOR_MAX_CHARS) {
           hideSuggestionCard();
           return;
         }
-        const normText = await bridge.requestNormalize(fullText);
-        if (normText && normText !== fullText) {
-          applyIssueReplacement(
-            ed,
-            {
-              issue: {
-                utf16Start: 0,
-                utf16End: fullText.length,
-                utf8Start: 0,
-                utf8End: 0,
-                category: "deasc",
-                replacement: normText,
-                suggestions: [normText],
+        if (ed.kind === "textcontrol") {
+          const normText = await bridge.requestNormalize(fullText);
+          if (normText && normText !== fullText) {
+            applyIssueReplacement(
+              ed,
+              {
+                issue: {
+                  utf16Start: 0,
+                  utf16End: fullText.length,
+                  utf8Start: 0,
+                  utf8End: 0,
+                  category: "deasc",
+                  replacement: normText,
+                  suggestions: [normText],
+                },
+                range: null,
               },
-              range:
-                ed.kind === "contenteditable"
-                  ? createDomRangeForUtf16Span(ed.cachedSlices, 0, fullText.length)
-                  : null,
-            },
-            normText,
-            bridge
-          );
+              normText,
+              bridge
+            );
+          } else {
+            hideSuggestionCard();
+          }
+          return;
         }
+
+        // For rich `contenteditable` surfaces, normalize per-line spans in reverse document order
+        // so paragraph `<div>`/`<p>`/`<li>` blocks and empty `<br>` lines are never flattened.
+        const lineSpans: Array<{ start: number; end: number; raw: string }> = [];
+        let cursor = 0;
+        for (const part of fullText.split("\n")) {
+          const start = cursor;
+          const end = cursor + part.length;
+          if (part.trim().length > 0) {
+            lineSpans.push({ start, end, raw: part });
+          }
+          cursor = end + 1;
+        }
+        if (lineSpans.length === 0) {
+          hideSuggestionCard();
+          return;
+        }
+        const rawJoined = lineSpans.map((l) => l.raw).join("\n");
+        const normJoined = await bridge.requestNormalize(rawJoined);
+        if (!normJoined || normJoined === rawJoined) {
+          hideSuggestionCard();
+          return;
+        }
+        const normLines = normJoined.split("\n");
+        if (normLines.length !== lineSpans.length) {
+          hideSuggestionCard();
+          return;
+        }
+        for (let i = lineSpans.length - 1; i >= 0; i--) {
+          if (normLines[i] === lineSpans[i].raw) continue;
+          const liveRange = createDomRangeForUtf16Span(
+            ed.cachedSlices,
+            lineSpans[i].start,
+            lineSpans[i].end
+          );
+          if (liveRange) {
+            replaceContentEditableRange(ed.el, liveRange, normLines[i]);
+          }
+        }
+        ed.lastInputAt = 0;
+        ed.activeWordRange = null;
+        hideSuggestionCard();
+        ed.lastHash = 0;
+        bridge.onRecheckEditor(ed);
       })();
     });
     footer.replaceChildren(footerLeft, fixAllBtn);

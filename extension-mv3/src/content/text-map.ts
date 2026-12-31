@@ -549,6 +549,32 @@ function copyTextSafeWithExecFallback(text: string): void {
 
 export type SelectionApplyOutcome = "replaced" | "copied" | "unchanged" | "noop";
 
+/**
+ * Reads the active page selection directly from `<textarea>` / `<input>` or `window.getSelection()`
+ * so line breaks (`\n`, `\r\n`, blank lines, and trailing triple-click newlines) stripped by
+ * Chromium's `chrome.contextMenus` `info.selectionText` are preserved verbatim.
+ */
+export function getActiveSelectionTextInPage(): string | null {
+  const active = getDeepActiveElement();
+  if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+    const start = active.selectionStart ?? 0;
+    const end = active.selectionEnd ?? start;
+    if (end > start) {
+      const slice = active.value.slice(start, end);
+      return slice.trim().length > 0 ? slice : null;
+    }
+  }
+
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+    const raw = sel.toString();
+    if (raw.trim().length > 0) {
+      return raw;
+    }
+  }
+  return null;
+}
+
 export function replaceActiveSelectionInPage(
   resultText: string,
   originalText?: string

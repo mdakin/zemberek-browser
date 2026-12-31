@@ -9,6 +9,7 @@ import {
 } from "./content/eligibility";
 import { hitTestEditorIssue, scheduleHighlightFlush } from "./content/highlights";
 import {
+  addSessionIgnoredSurface,
   cancelPendingHoverDwell,
   cancelPendingHoverHide,
   getActiveCardEditor,
@@ -31,6 +32,7 @@ import {
 } from "./content/spellcheck-guard";
 import {
   createDomRangeForUtf16Span,
+  getActiveSelectionTextInPage,
   getDeepActiveElement,
   getWordSpanAroundOffset,
   hasStaleContentEditableRange,
@@ -39,6 +41,8 @@ import {
   rebindContentEditableIssueRanges,
   rebuildEditorTextCache,
   replaceActiveSelectionInPage,
+  replaceContentEditableRange,
+  replaceTextControlSpan,
   resolveEditorCaretUtf16,
   shouldUseMirrorForTextControl,
 } from "./content/text-map";
@@ -46,6 +50,7 @@ import {
   ACTIVE_WORD_GRACE_MS,
   BOUNDARY_COMMIT_CHAR_RE,
   BOUNDARY_DEBOUNCE_MS,
+  INLINE_AUTOTYPE_BOUNDARY_RE,
   MID_WORD_DEBOUNCE_MS,
   PROGRAMMATIC_DEBOUNCE_MS,
   TYPING_HOVER_LOCK_MS,
@@ -58,6 +63,7 @@ import {
   DEFAULT_SETTINGS,
   fnv1a32,
   LIMITS,
+  type AutoTypingMode,
   type ContentPortResponse,
   type ExtensionSettings,
   type PortCheckResponse,
@@ -165,6 +171,13 @@ let nextReqId = 1;
 const reqToEditor = new Map<number, HTMLElement>();
 const pendingAnalyzeCallbacks = new Map<number, (tokens: TokenDisambiguation[]) => void>();
 const pendingNormalizeCallbacks = new Map<number, (result: string) => void>();
+const pendingAutoTypeCallbacks = new Map<number, (replacement: string | null) => void>();
+
+const BILINGUAL_ASCII_HOMOGRAPHS = new Set<string>([
+  "in", "on", "at", "an", "is", "us", "or", "once", "her", "his", "not",
+  "son", "ton", "der", "dem", "sans", "dans", "plan", "stop", "test",
+  "set", "net", "mod", "rol", "gol", "sol", "kol",
+]);
 
 function syncAllEditorsSpellcheck(): void {
   for (const ed of trackedEditors.values()) {
@@ -231,10 +244,20 @@ function handlePortMessage(msg: ContentPortResponse): void {
     return;
   }
 
+  if (msg.type === "AUTOTYPE_RESULT") {
+    const cb = pendingAutoTypeCallbacks.get(msg.reqId);
+    pendingAutoTypeCallbacks.delete(msg.reqId);
+    cb?.(msg.replacement);
+    return;
+  }
+
   if (msg.type === "ERROR_RESULT") {
     reqToEditor.delete(msg.reqId);
     pendingAnalyzeCallbacks.delete(msg.reqId);
     pendingNormalizeCallbacks.delete(msg.reqId);
+    const autoCb = pendingAutoTypeCallbacks.get(msg.reqId);
+    pendingAutoTypeCallbacks.delete(msg.reqId);
+    autoCb?.(null);
   }
 }
 
@@ -505,6 +528,196 @@ function gcDisconnectedEditors(): void {
   }
 }
 
+function hasActiveAutocompletePopup(el: HTMLElement): boolean {
+  if (el.getAttribute("aria-expanded") === "true") return true;
+  const activeDesc = el.getAttribute("aria-activedescendant");
+  if (activeDesc && document.getElementById(activeDesc)) return true;
+  return false;
+}
+
+function rejectAutoWord(ed: TrackedEditor, rawWord: string): void {
+  const trimmed = rawWord.trim();
+  if (!trimmed) return;
+  ed.rejectedAutoWords.add(trimmed);
+  ed.rejectedAutoWords.add(trimmed.toLowerCase());
+  addSessionIgnoredSurface(trimmed);
+  popoverBridge.onIgnoreSurface(trimmed);
+}
+
+function isWordRejectedForAutoType(ed: TrackedEditor, rawWord: string): boolean {
+  return (
+    ed.rejectedAutoWords.has(rawWord) ||
+    ed.rejectedAutoWords.has(rawWord.toLowerCase()) ||
+    isSessionIgnoredSurface(rawWord)
+  );
+}
+
+function extractCurrentSentencePrefix(text: string, wordEnd: number): string {
+  const minBound = Math.max(0, wordEnd - 400);
+  let start = wordEnd;
+  while (start > minBound) {
+    const ch = text[start - 1];
+    if (ch === "\n" || ch === "\r" || ch === "." || ch === "!" || ch === "?") {
+      break;
+    }
+    start--;
+  }
+  while (start < wordEnd && /\s/.test(text[start])) {
+    start++;
+  }
+  return text.slice(start, wordEnd);
+}
+
+async function requestWorkerAutoType(
+  mode: AutoTypingMode,
+  sentencePrefix: string,
+  rawWord: string
+): Promise<string | null> {
+  const activePort = await getOrConnectPort();
+  if (!activePort) return null;
+  const reqId = nextReqId++;
+  return new Promise((resolve) => {
+    pendingAutoTypeCallbacks.set(reqId, resolve);
+    try {
+      activePort.postMessage({
+        type: "AUTOTYPE_WORD",
+        reqId,
+        mode,
+        sentencePrefix,
+        rawWord,
+      });
+    } catch {
+      pendingAutoTypeCallbacks.delete(reqId);
+      resolve(null);
+    }
+  });
+}
+
+function maybeRunLiveAutoType(
+  ed: TrackedEditor,
+  caretUtf16: number,
+  boundaryChar: string
+): void {
+  const mode = clientSettings.autoTypingMode;
+  if (
+    mode === "off" ||
+    !isLiveCheckingAllowed(clientSettings) ||
+    isImeComposing ||
+    ed.applyingAutoType ||
+    ed.skippedOversized ||
+    ed.lastSkippedCode ||
+    caretUtf16 < 3 ||
+    hasActiveAutocompletePopup(ed.el)
+  ) {
+    return;
+  }
+
+  const [wordStart, wordEnd] = getWordSpanAroundOffset(ed.cachedText, caretUtf16 - 1);
+  if (wordEnd !== caretUtf16 - 1 || wordEnd - wordStart < 2 || wordEnd - wordStart > 48) {
+    return;
+  }
+  const rawWord = ed.cachedText.slice(wordStart, wordEnd);
+  if (!/^\p{L}+(?:'\p{L}+)*$/u.test(rawWord) || /[wqxWQX]/.test(rawWord)) {
+    return;
+  }
+  const isLowerOrTitle =
+    rawWord === rawWord.toLowerCase() ||
+    rawWord.slice(1) === rawWord.slice(1).toLowerCase();
+  if (!isLowerOrTitle || isWordRejectedForAutoType(ed, rawWord)) {
+    return;
+  }
+
+  if (ed.kind === "textcontrol" && ed.hasExcludedSubtrees) {
+    const rawCtrlVal = (ed.el as HTMLTextAreaElement | HTMLInputElement).value ?? "";
+    if (rawCtrlVal.slice(wordStart, wordEnd) !== rawWord) {
+      return;
+    }
+  } else if (ed.kind === "contenteditable" && ed.hasExcludedSubtrees) {
+    if (!createDomRangeForUtf16Span(ed.cachedSlices, wordStart, caretUtf16)) {
+      return;
+    }
+  }
+
+  const sentencePrefix = extractCurrentSentencePrefix(ed.cachedText, wordEnd);
+  if (!sentencePrefix.endsWith(rawWord)) {
+    return;
+  }
+  if (clientSettings.ignoreNonTurkish && classifyTextOrthography(sentencePrefix) === "non-tr") {
+    return;
+  }
+  if (BILINGUAL_ASCII_HOMOGRAPHS.has(rawWord.toLowerCase())) {
+    const beforeWord = sentencePrefix.slice(0, sentencePrefix.length - rawWord.length);
+    if (!hasTurkishDiacritics(beforeWord) && classifyTextOrthography(beforeWord) !== "tr") {
+      return;
+    }
+  }
+
+  const normalizedBoundary = boundaryChar === "\u00A0" ? " " : boundaryChar;
+
+  void (async () => {
+    const replacement = await requestWorkerAutoType(mode, sentencePrefix, rawWord);
+    if (!replacement || replacement === rawWord) return;
+    if (
+      !ed.el.isConnected ||
+      !isEditorFocused(ed) ||
+      isImeComposing ||
+      ed.applyingAutoType ||
+      isWordRejectedForAutoType(ed, rawWord)
+    ) {
+      return;
+    }
+
+    ed.textCacheDirty = true;
+    rebuildEditorTextCache(ed);
+    if (resolveEditorCaretUtf16(ed) !== caretUtf16) {
+      return;
+    }
+    const curSpan = ed.cachedText.slice(wordStart, caretUtf16).replace(/\u00A0/g, " ");
+    if (curSpan !== rawWord + normalizedBoundary) {
+      return;
+    }
+
+    const replacementWithBoundary = replacement + normalizedBoundary;
+    ed.applyingAutoType = true;
+    try {
+      if (ed.kind === "textcontrol") {
+        replaceTextControlSpan(
+          ed.el as HTMLTextAreaElement | HTMLInputElement,
+          wordStart,
+          caretUtf16,
+          replacementWithBoundary
+        );
+      } else {
+        const liveRange = createDomRangeForUtf16Span(ed.cachedSlices, wordStart, caretUtf16);
+        if (!liveRange) return;
+        replaceContentEditableRange(ed.el, liveRange, replacementWithBoundary);
+      }
+    } finally {
+      ed.applyingAutoType = false;
+    }
+
+    ed.lastAutoCorrection = {
+      wordStart,
+      originalWord: rawWord,
+      convertedWord: replacement,
+      boundaryChar: normalizedBoundary,
+      caretAfter: wordStart + replacementWithBoundary.length,
+    };
+    ed.recentAutoPairs.push({
+      originalLower: rawWord.toLowerCase(),
+      convertedLower: replacement.toLowerCase(),
+    });
+    if (ed.recentAutoPairs.length > 32) {
+      ed.recentAutoPairs.shift();
+    }
+
+    ed.textCacheDirty = true;
+    rebuildEditorTextCache(ed);
+    ed.lastHash = 0;
+    scheduleEditorCheck(ed, true);
+  })();
+}
+
 function handleEditorInputEvent(ed: TrackedEditor, ev: Event): void {
   if (getActiveCardEditor() === ed) {
     hideSuggestionCard();
@@ -519,9 +732,45 @@ function handleEditorInputEvent(ed: TrackedEditor, ev: Event): void {
   const caretUtf16 = focused ? resolveEditorCaretUtf16(ed) : null;
   pruneAndShiftIssuesOnInput(ed, prevLen, caretUtf16, requestFlush);
 
+  if (ed.applyingAutoType) {
+    return;
+  }
+
   const inputEv = typeof InputEvent !== "undefined" && ev instanceof InputEvent ? ev : null;
   const inputType = inputEv?.inputType ?? "";
   const data = inputEv?.data ?? null;
+
+  // Path 2 rejection memory: Ctrl+Z / Cmd+Z (`historyUndo`) immediately after an auto-correction
+  if (inputType === "historyUndo" && ed.lastAutoCorrection) {
+    rejectAutoWord(ed, ed.lastAutoCorrection.originalWord);
+    ed.lastAutoCorrection = null;
+    ed.lastHash = 0;
+    scheduleEditorCheck(ed, false, BOUNDARY_DEBOUNCE_MS);
+    requestFlush();
+    return;
+  }
+
+  if (ed.lastAutoCorrection && caretUtf16 !== ed.lastAutoCorrection.caretAfter) {
+    ed.lastAutoCorrection = null;
+  }
+
+  // Path 3 rejection memory: user manually edits a converted word back to its original ASCII/raw form
+  if (ed.recentAutoPairs.length > 0 && caretUtf16 !== null) {
+    const probeOffsets =
+      caretUtf16 > 0 && INLINE_AUTOTYPE_BOUNDARY_RE.test(ed.cachedText[caretUtf16 - 1] ?? "")
+        ? [caretUtf16, caretUtf16 - 1]
+        : [caretUtf16];
+    for (const off of probeOffsets) {
+      const [ws, we] = getWordSpanAroundOffset(ed.cachedText, off);
+      if (we > ws) {
+        const curWord = ed.cachedText.slice(ws, we);
+        const curLow = curWord.toLowerCase();
+        if (ed.recentAutoPairs.some((p) => p.originalLower === curLow)) {
+          rejectAutoWord(ed, curWord);
+        }
+      }
+    }
+  }
 
   let isBoundaryCommit = false;
   if (
@@ -549,6 +798,20 @@ function handleEditorInputEvent(ed: TrackedEditor, ev: Event): void {
     }
     ed.lastInputAt = 0;
     ed.activeWordRange = null;
+
+    if (focused && caretUtf16 !== null && caretUtf16 >= 3) {
+      const actualBoundary = ed.cachedText[caretUtf16 - 1] ?? "";
+      const typedSingleBoundary =
+        (typeof data === "string" &&
+          data.length === 1 &&
+          INLINE_AUTOTYPE_BOUNDARY_RE.test(data)) ||
+        ((!inputType || inputType === "insertText") &&
+          INLINE_AUTOTYPE_BOUNDARY_RE.test(actualBoundary));
+      if (typedSingleBoundary && INLINE_AUTOTYPE_BOUNDARY_RE.test(actualBoundary)) {
+        maybeRunLiveAutoType(ed, caretUtf16, actualBoundary);
+      }
+    }
+
     scheduleEditorCheck(ed, false, BOUNDARY_DEBOUNCE_MS);
     requestFlush();
     return;
@@ -600,6 +863,10 @@ function attachEditor(el: HTMLElement, skipImmediateCheck = false): TrackedEdito
     graceTimer: null,
     debounceTimer: null,
     activeReqId: 0,
+    applyingAutoType: false,
+    lastAutoCorrection: null,
+    rejectedAutoWords: new Set(),
+    recentAutoPairs: [],
     textCacheDirty: true,
     cachedText: "",
     cachedSlices: [],
@@ -680,6 +947,66 @@ function attachEditor(el: HTMLElement, skipImmediateCheck = false): TrackedEdito
     ro.observe(el);
     ed.resizeObserver = ro;
   }
+
+  el.addEventListener(
+    "keydown",
+    (ev: KeyboardEvent) => {
+      if (
+        ev.key !== "Backspace" ||
+        ev.ctrlKey ||
+        ev.metaKey ||
+        ev.altKey ||
+        ev.shiftKey ||
+        isImeComposing ||
+        !ed.lastAutoCorrection
+      ) {
+        return;
+      }
+      ed.textCacheDirty = true;
+      rebuildEditorTextCache(ed);
+      const caret = resolveEditorCaretUtf16(ed);
+      const ac = ed.lastAutoCorrection;
+      if (!ac || caret !== ac.caretAfter) return;
+      const curSpan = ed.cachedText.slice(ac.wordStart, ac.caretAfter).replace(/\u00A0/g, " ");
+      if (curSpan !== ac.convertedWord + ac.boundaryChar) return;
+
+      // Path 1 rejection memory: immediate Backspace reverts to original word (keeping boundary space) and blacklists it
+      ev.preventDefault();
+      ev.stopPropagation();
+      ed.lastAutoCorrection = null;
+      rejectAutoWord(ed, ac.originalWord);
+
+      const restoredWithBoundary = ac.originalWord + ac.boundaryChar;
+      ed.applyingAutoType = true;
+      try {
+        if (ed.kind === "textcontrol") {
+          replaceTextControlSpan(
+            ed.el as HTMLTextAreaElement | HTMLInputElement,
+            ac.wordStart,
+            ac.caretAfter,
+            restoredWithBoundary
+          );
+        } else {
+          const liveRange = createDomRangeForUtf16Span(
+            ed.cachedSlices,
+            ac.wordStart,
+            ac.caretAfter
+          );
+          if (liveRange) {
+            replaceContentEditableRange(ed.el, liveRange, restoredWithBoundary);
+          }
+        }
+      } finally {
+        ed.applyingAutoType = false;
+      }
+
+      ed.textCacheDirty = true;
+      rebuildEditorTextCache(ed);
+      ed.lastHash = 0;
+      scheduleEditorCheck(ed, true);
+    },
+    { capture: true, signal }
+  );
 
   el.addEventListener("input", (ev: Event) => handleEditorInputEvent(ed, ev), { signal });
 
@@ -993,6 +1320,124 @@ window.addEventListener("pageshow", (ev) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "GET_ACTIVE_SELECTION_TEXT") {
+    sendResponse({ ok: true, text: getActiveSelectionTextInPage() });
+    return;
+  }
+
+  if (message?.type === "GET_DEASCIIFY_COMMAND_TARGET") {
+    const selText = getActiveSelectionTextInPage();
+    if (selText) {
+      sendResponse({ ok: true, targetKind: "selection", text: selText });
+      return;
+    }
+    const active = getDeepActiveElement();
+    if (
+      (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+      !active.readOnly &&
+      !active.disabled &&
+      active.type !== "password"
+    ) {
+      const val = active.value ?? "";
+      if (val.trim().length > 0 && val.length <= LIMITS.LIVE_EDITOR_MAX_CHARS) {
+        sendResponse({ ok: true, targetKind: "textcontrol-full", text: val });
+        return;
+      }
+    }
+    const root = active instanceof HTMLElement ? locateRoot(active) : null;
+    if (root && !root.isContentEditable) {
+      sendResponse({ ok: false });
+      return;
+    }
+    if (root && root.isContentEditable) {
+      const ed = attachEditor(root, true);
+      ed.textCacheDirty = true;
+      rebuildEditorTextCache(ed);
+      if (ed.cachedText.trim().length > 0 && !ed.skippedOversized && !ed.hasExcludedSubtrees) {
+        sendResponse({ ok: true, targetKind: "contenteditable-lines", text: ed.cachedText });
+        return;
+      }
+    }
+    sendResponse({ ok: false });
+    return;
+  }
+
+  if (message?.type === "APPLY_DEASCIIFY_COMMAND_RESULT") {
+    const result = String(message.result ?? "");
+    const original = typeof message.original === "string" ? message.original : "";
+    const lang = resolveUiLanguage(clientSettings.uiLanguage);
+
+    if (message.targetKind === "selection") {
+      const outcome = replaceActiveSelectionInPage(result, original);
+      if (outcome === "copied") {
+        showInPageToast(t(lang, "toastCopiedToClipboard"), lang);
+      } else if (outcome === "unchanged") {
+        showInPageToast(t(lang, "toastNoChangesNeeded"), lang);
+      }
+      sendResponse({ ok: true, outcome });
+      return;
+    }
+
+    if (message.targetKind === "textcontrol-full") {
+      const active = getDeepActiveElement();
+      if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+        if (active.value === result) {
+          showInPageToast(t(lang, "toastNoChangesNeeded"), lang);
+          sendResponse({ ok: true, outcome: "unchanged" });
+          return;
+        }
+        const prevCaret = active.selectionEnd ?? active.value.length;
+        replaceTextControlSpan(active, 0, active.value.length, result);
+        const restoredCaret = Math.min(prevCaret, result.length);
+        active.setSelectionRange(restoredCaret, restoredCaret);
+        sendResponse({ ok: true, outcome: "replaced" });
+        return;
+      }
+    }
+
+    if (message.targetKind === "contenteditable-lines") {
+      const active = getDeepActiveElement();
+      const root = active instanceof HTMLElement ? locateRoot(active) : null;
+      if (root && root.isContentEditable) {
+        const ed = attachEditor(root, true);
+        ed.textCacheDirty = true;
+        rebuildEditorTextCache(ed);
+        if (ed.cachedText === result) {
+          showInPageToast(t(lang, "toastNoChangesNeeded"), lang);
+          sendResponse({ ok: true, outcome: "unchanged" });
+          return;
+        }
+        const origLines = ed.cachedText.split("\n");
+        const resLines = result.split("\n");
+        if (origLines.length === resLines.length) {
+          const spans: Array<{ start: number; end: number; idx: number }> = [];
+          let cursor = 0;
+          for (let i = 0; i < origLines.length; i++) {
+            const len = origLines[i].length;
+            if (len > 0 && origLines[i] !== resLines[i]) {
+              spans.push({ start: cursor, end: cursor + len, idx: i });
+            }
+            cursor += len + 1;
+          }
+          for (let k = spans.length - 1; k >= 0; k--) {
+            const sp = spans[k];
+            const range = createDomRangeForUtf16Span(ed.cachedSlices, sp.start, sp.end);
+            if (range) {
+              replaceContentEditableRange(ed.el, range, resLines[sp.idx]);
+            }
+          }
+          ed.lastHash = 0;
+          scheduleEditorCheck(ed, true);
+          sendResponse({ ok: true, outcome: "replaced" });
+          return;
+        }
+      }
+    }
+
+    sendResponse({ ok: false, outcome: "noop" });
+    return;
+  }
+
   if (message?.type === "APPLY_SELECTION_RESULT") {
     const original = typeof message.original === "string" ? message.original : undefined;
     const outcome = replaceActiveSelectionInPage(String(message.result ?? ""), original);

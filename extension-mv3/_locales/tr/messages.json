@@ -10,5 +10,9 @@
   "extDescription": {
     "message": "Türkçe yazım denetimi, ek ayırma/birleştirme, deasciifier ve metin düzeltme asistanı.",
     "description": "Extension summary (<= 132 characters)"
+  },
+  "cmdDeasciifyDesc": {
+    "message": "Seçili metin veya aktif alandaki Türkçe karakterleri tamamla (Deasciify)",
+    "description": "Keyboard shortcut description"
   }
 }

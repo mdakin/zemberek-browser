@@ -42,12 +42,20 @@
       .actions-main {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
       }
 
       #sp-btn-normalize,
       #sp-btn-deasc {
         flex: 1;
+        min-inline-size: 0;
+        padding: 0 9px;
+      }
+
+      .actions-main .icon-btn,
+      .actions-main .char-toggle-btn {
+        inline-size: 32px;
+        min-inline-size: 32px;
       }
 
       .actions-advanced {
@@ -221,6 +229,12 @@
       <button id="sp-btn-normalize" type="button" data-i18n="btnNormalize">Düzelt</button>
       <button id="sp-btn-deasc" type="button" data-i18n="btnDeasciify">Deasciify</button>
       <button id="sp-btn-toggle-chars" type="button" class="char-toggle-btn" data-i18n-aria-label="toggleCharBarAria" data-i18n-title="toggleCharBarTitle" aria-label="Türkçe harf çubuğunu göster veya gizle" aria-pressed="false" title="Türkçe Harfler (ç ğ ı ö ş ü)">çğ</button>
+      <button id="sp-btn-undo" type="button" class="icon-btn" disabled data-i18n-aria-label="undoAria" data-i18n-title="undoTitle" aria-label="Son düzeltmeyi geri al" title="Geri Al">
+        <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 14 4 9l5-5"></path>
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"></path>
+        </svg>
+      </button>
       <span class="copy-wrap">
         <button id="sp-btn-copy" type="button" class="icon-btn copy-btn" data-i18n-aria-label="copyAria" data-i18n-title="copyTitle" aria-label="Metni panoya kopyala" title="Kopyala">
           <svg class="icon-svg icon-copy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">

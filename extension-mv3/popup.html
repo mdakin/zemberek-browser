@@ -60,12 +60,20 @@
       .btn-row {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 5px;
       }
 
       #btn-normalize,
       #btn-deasciify {
         flex: 1;
+        min-inline-size: 0;
+        padding: 0 10px;
+      }
+
+      .btn-row .icon-btn,
+      .btn-row .char-toggle-btn {
+        inline-size: 32px;
+        min-inline-size: 32px;
       }
 
       .site-row {
@@ -88,6 +96,37 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      .autotype-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--md-outline-variant);
+      }
+
+      .autotype-label {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--md-on-surface);
+        white-space: nowrap;
+      }
+
+      .autotype-select {
+        flex: 1;
+        max-inline-size: 192px;
+        min-block-size: 32px;
+        border-radius: 8px;
+        padding: 4px 8px;
+        font-size: 12.5px;
+      }
+
+      .autotype-select:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
       }
 
       .footer-row {
@@ -141,6 +180,12 @@
       <button id="btn-normalize" type="button" data-i18n="btnNormalize">Düzelt</button>
       <button id="btn-deasciify" type="button" data-i18n="btnDeasciify">Deasciify</button>
       <button id="btn-toggle-chars" type="button" class="char-toggle-btn" data-i18n-aria-label="toggleCharBarAria" data-i18n-title="toggleCharBarTitle" aria-label="Türkçe harf çubuğunu göster veya gizle" aria-pressed="false" title="Türkçe Harfler (ç ğ ı ö ş ü)">çğ</button>
+      <button id="btn-undo" type="button" class="icon-btn" disabled data-i18n-aria-label="undoAria" data-i18n-title="undoTitle" aria-label="Son düzeltmeyi geri al" title="Geri Al">
+        <svg class="icon-svg" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 14 4 9l5-5"></path>
+          <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"></path>
+        </svg>
+      </button>
       <span class="copy-wrap">
         <button id="btn-copy" type="button" class="icon-btn copy-btn" data-i18n-aria-label="copyAria" data-i18n-title="copyTitle" aria-label="Metni panoya kopyala" title="Kopyala">
           <svg class="icon-svg icon-copy" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -168,6 +213,15 @@
         <span data-i18n="siteActiveSwitch">Bu sitede aktif</span>
       </label>
       <span id="site-domain-badge" class="site-domain-pill"></span>
+    </div>
+
+    <div class="autotype-row">
+      <label class="autotype-label" for="popup-auto-typing" data-i18n="popupAutoTypingLabel">Yazarken düzelt</label>
+      <select id="popup-auto-typing" class="autotype-select">
+        <option value="off" data-i18n="popupAutoTypingOff">Kapalı</option>
+        <option value="deasciify" data-i18n="popupAutoTypingDeasc">Deasciify (ç ğ ı ö ş ü)</option>
+        <option value="deasciify-and-typos" data-i18n="popupAutoTypingBoth">Deasciify + Yazım</option>
+      </select>
     </div>
 
     <div class="footer-row">
